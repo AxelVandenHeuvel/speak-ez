@@ -1,7 +1,7 @@
 #!/bin/bash
 # End-to-end speech test: transcribes the spoken fixture through the real
 # Parakeet models and checks the words came through.
-# Downloads ~1 GB of models to ~/.cache/fluidaudio on first run.
+# Downloads ~1 GB of models to ~/Library/Application Support/FluidAudio/Models on first run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

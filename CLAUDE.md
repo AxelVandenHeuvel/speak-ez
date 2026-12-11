@@ -15,7 +15,7 @@ Native Swift, Apple Silicon only, macOS 14+.
 
 - `Sources/SpeakEzKit/`: pure logic (refinement rules, vocabulary correction, dictation state machine). No AppKit or ML imports allowed here; everything must stay unit-testable.
 - `Sources/SpeakEz/`: the app. Hotkey capture (CGEventTap), audio (AVAudioEngine), transcription (FluidAudio Parakeet v3), text insertion (pasteboard + synthetic Cmd+V), overlay, settings.
-- STT dependency is pinned exact (`FluidAudio 0.12.4`, pre-1.0 API churn); bump deliberately.
+- STT dependency is pinned exact (`FluidAudio 0.15.5`, pre-1.0 API churn); bump deliberately.
 
 ## Conventions
 

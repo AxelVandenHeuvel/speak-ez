@@ -6,7 +6,7 @@ public enum RefinementLevel: String, Codable, CaseIterable, Sendable {
     case off
     /// Instant, deterministic cleanup: fillers, stutters, vocabulary fixes.
     case basic
-    /// Basic cleanup plus a small local language model polishing the result.
+    /// Basic cleanup plus Apple's on-device foundation model polishing the result.
     case ai
 
     public var displayName: String {
