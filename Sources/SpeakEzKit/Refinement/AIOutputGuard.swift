@@ -1,0 +1,127 @@
+import Foundation
+
+/// Decides whether a language model's cleanup of a transcript can be
+/// inserted, or whether the caller should keep its rules-refined text.
+///
+/// The model is told to clean, not rewrite, but small on-device models do
+/// not always listen. Observed failures this guards against:
+/// - echoing prompt scaffolding ("Transcript:", a list of preferred
+///   spellings) as an extra paragraph,
+/// - appending vocabulary terms the speaker never said ("... do that? tmux"),
+/// - answering or expanding on the dictated text instead of cleaning it,
+/// - dropping whole sentences (a dictated question it decided to "handle"),
+/// - mangling the user's vocabulary ("herdr" -> "hered").
+///
+/// Rejecting is always safe: the fallback is the deterministic rules output,
+/// so every check errs on the side of rejecting.
+public enum AIOutputGuard {
+    /// Returns the output ready to insert, or nil to fall back.
+    /// `vocabulary` is the user's enabled terms (canonical spellings).
+    public static func accept(input: String, output: String, vocabulary: [String]) -> String? {
+        let candidate = unwrapQuotes(output.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !candidate.isEmpty else { return nil }
+
+        // A cleanup is roughly the same length as what was said.
+        let ratio = Double(candidate.count) / Double(max(input.count, 1))
+        guard ratio > 0.3, ratio < 1.6 else { return nil }
+
+        // Dictation arrives as one block; a cleanup never needs to split it
+        // into paragraphs. Extra line breaks are how echoed scaffolding and
+        // added commentary show up.
+        guard lineBreakCount(candidate) <= lineBreakCount(input) else { return nil }
+
+        // A leading "Label:" the speaker did not say is scaffolding.
+        if let label = leadingLabel(candidate), leadingLabel(input) != label {
+            return nil
+        }
+
+        let inputWords = words(in: input)
+        let outputWords = words(in: candidate)
+
+        // The input already has the user's spellings applied, so every
+        // vocabulary term must survive exactly: none invented, none mangled.
+        for term in vocabulary {
+            let termWords = words(in: term)
+            guard !termWords.isEmpty else { continue }
+            if occurrences(of: termWords, in: outputWords)
+                != occurrences(of: termWords, in: inputWords)
+            {
+                return nil
+            }
+        }
+
+        // Grammar fixes add or drop a few small words ("a", "it", "and").
+        // More than that means the model wrote something of its own, or
+        // threw away part of what was said.
+        let tolerance = max(3, inputWords.count / 5)
+        guard missingCount(of: outputWords, from: inputWords) <= tolerance,
+            missingCount(of: inputWords, from: outputWords) <= tolerance
+        else { return nil }
+
+        return candidate
+    }
+
+    // MARK: - Helpers
+
+    /// Models love wrapping answers in quotes; unwrap if it did.
+    private static func unwrapQuotes(_ text: String) -> String {
+        for (open, close) in [("\"", "\""), ("“", "”")] {
+            if text.hasPrefix(open), text.hasSuffix(close), text.count > 2 {
+                return String(text.dropFirst().dropLast())
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return text
+    }
+
+    private static func lineBreakCount(_ text: String) -> Int {
+        text.filter(\.isNewline).count
+    }
+
+    /// The lowercased label when the text opens with one to four words
+    /// followed by a colon ("Transcript:", "Cleaned text:"), else nil.
+    private static func leadingLabel(_ text: String) -> String? {
+        guard let colon = text.firstIndex(of: ":") else { return nil }
+        let head = text[..<colon]
+        guard !head.contains(where: \.isNewline) else { return nil }
+        let labelWords = head.split(whereSeparator: \.isWhitespace)
+        guard (1...4).contains(labelWords.count),
+            labelWords.allSatisfy({ $0.allSatisfy { $0.isLetter } })
+        else { return nil }
+        return labelWords.joined(separator: " ").lowercased()
+    }
+
+    /// Lowercased words, ignoring punctuation and spacing.
+    static func words(in text: String) -> [String] {
+        Tokenizer.tokenize(text).compactMap { token in
+            if case .word(let word) = token { return word.lowercased() }
+            return nil
+        }
+    }
+
+    /// How many words of `words` (counted with multiplicity) have no
+    /// counterpart in `reference`.
+    private static func missingCount(of words: [String], from reference: [String]) -> Int {
+        var available: [String: Int] = [:]
+        for word in reference { available[word, default: 0] += 1 }
+        var missing = 0
+        for word in words {
+            if let count = available[word], count > 0 {
+                available[word] = count - 1
+            } else {
+                missing += 1
+            }
+        }
+        return missing
+    }
+
+    private static func occurrences(of needle: [String], in haystack: [String]) -> Int {
+        guard needle.count <= haystack.count else { return 0 }
+        var count = 0
+        for start in 0...(haystack.count - needle.count)
+        where Array(haystack[start..<(start + needle.count)]) == needle {
+            count += 1
+        }
+        return count
+    }
+}

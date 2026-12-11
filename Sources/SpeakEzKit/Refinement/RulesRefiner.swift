@@ -25,6 +25,16 @@ public struct RulesRefiner: TextRefiner {
         self.options = options
     }
 
+    /// A refiner that only corrects vocabulary and repairs spacing, for
+    /// re-applying the user's spellings to text that is already clean.
+    public static func vocabularyOnly(_ vocabulary: [VocabTerm]) -> RulesRefiner {
+        RulesRefiner(
+            lexicon: FillerLexicon(words: []), vocabulary: vocabulary,
+            options: RefinementOptions(
+                removeFillers: false, collapseStutters: false,
+                applyVocabulary: true, fixCapitalization: false))
+    }
+
     public func refine(_ text: String) async throws -> String {
         refineSync(text)
     }

@@ -232,7 +232,12 @@ final class DictationController {
             if level == .ai {
                 let terms = vocabulary.filter(\.enabled).map(\.text)
                 if let polished = await AIRefiner.refine(ruleRefined, vocabulary: terms) {
-                    pendingTranscript = polished
+                    // The model never sees the vocabulary, so re-apply it to
+                    // restore canonical spellings the model may have altered.
+                    pendingTranscript =
+                        settings.refinementOptions.applyVocabulary
+                        ? RulesRefiner.vocabularyOnly(vocabulary).refineSync(polished)
+                        : polished
                 }
             }
         }
