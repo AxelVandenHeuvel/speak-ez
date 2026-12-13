@@ -36,6 +36,13 @@ final class AppSettings {
         }
     }
 
+    /// Gray preview text at the cursor while dictating.
+    var livePreview: Bool {
+        didSet {
+            UserDefaults.standard.set(livePreview, forKey: "livePreview")
+        }
+    }
+
     private init() {
         refinementLevel =
             UserDefaults.standard.string(forKey: "refinementLevel")
@@ -59,5 +66,6 @@ final class AppSettings {
         refinementOptions =
             UserDefaults.standard.data(forKey: "refinementOptions")
             .flatMap { try? JSONDecoder().decode(RefinementOptions.self, from: $0) } ?? .all
+        livePreview = UserDefaults.standard.object(forKey: "livePreview") as? Bool ?? true
     }
 }

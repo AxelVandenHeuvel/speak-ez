@@ -3,6 +3,7 @@ import AppKit
 TranscribeCLI.runIfRequested()
 TranscribeCLI.runRefineIfRequested()
 TranscribeCLI.runCommandIfRequested()
+TranscribeCLI.runPreviewDemoIfRequested()
 
 // NSLog goes to stderr; keep a copy on disk so problems are diagnosable
 // regardless of how the app was launched (unified log hides our entries).

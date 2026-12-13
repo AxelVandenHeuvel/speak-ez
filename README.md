@@ -46,6 +46,18 @@ Cleanup has three levels, switchable from the menu bar:
 The refiner is told to clean, not rewrite.
 If the model is slow or returns something that is not recognizably your sentence, you get the rules-based result instead.
 
+## Live preview
+
+While you talk, what speakEZ is hearing shows up as gray text right where it will be inserted, continuing from your cursor and wrapping like typed text.
+When you let go, the real text replaces it.
+
+The preview re-transcribes the last few seconds of audio about twice a second with the same speech model, so it costs nothing extra to download and stays fast no matter how long you talk.
+It is only a preview: the inserted text still comes from transcribing the whole recording, so its quality is unchanged.
+
+Finding the cursor uses the Accessibility permission the app already has.
+Most apps report their cursor; where one does not, the preview shows in the recording capsule instead.
+Turn it off with "Live Preview" in the menu.
+
 ## Vocabulary
 
 Speech models mangle jargon.
@@ -100,6 +112,7 @@ Open an issue if one of these matters to you; it helps me prioritize.
 - [x] Dictation history in the menu bar: see what was heard vs what was typed, copy either
 - [x] Granular cleanup toggles: fillers, stutters, vocabulary, and capitalization as independent switches
 - [x] URL scheme and CLI (`speakez://toggle`) for Raycast, Keyboard Maestro, and scripts
+- [x] Live preview: gray text at the cursor showing what is being heard while you talk
 - [ ] Per-app tone profiles: casual in Slack, formal in Mail, technical terms preserved in terminals and editors
 - [ ] Keyword boosting: feed your vocabulary into the speech model itself for better jargon recognition
 - [ ] Spoken self-correction: "meet at five, no wait, six" comes out as "Meet at six."
@@ -118,6 +131,16 @@ Open an issue if one of these matters to you; it helps me prioritize.
 ./Scripts/integration.sh   # real speech pipeline against a fixture recording
 ./Scripts/bundle.sh        # build speakEZ.app into build/
 ```
+
+To check the live preview without a microphone, focus a text field within 3 seconds of running:
+
+```sh
+open -n build/speakEZ.app --args --preview-demo "$PWD/Tests/Fixtures/fixture.wav"
+```
+
+It plays the recording through the preview as if spoken.
+Run it through `open` so it uses the app's own Accessibility permission.
+Set `SPEAKEZ_DEMO_SNAPSHOT_DIR` to also save the preview window as a PNG with its screen frame, for checking without screen recording permission.
 
 The pure logic (refinement rules, vocabulary matching, state machine) lives in `Sources/SpeakEzKit` with no AppKit or ML imports, so it is all unit-testable.
 CI runs the tests and the full pipeline on every push.

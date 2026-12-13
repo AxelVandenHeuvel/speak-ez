@@ -67,6 +67,34 @@ final class AudioRecorder: @unchecked Sendable {
         return result
     }
 
+    /// A copy of the most recent `seconds` of audio, without interrupting
+    /// capture, for the live preview. `trimmed` is true when older audio
+    /// was left out.
+    func recentAudio(seconds: Double) -> (segments: [AudioSegment], trimmed: Bool) {
+        lock.lock()
+        var all = segments
+        if !currentSamples.isEmpty, currentRate > 0 {
+            all.append(AudioSegment(samples: currentSamples, sampleRate: currentRate))
+        }
+        lock.unlock()
+
+        var remaining = seconds
+        var recent: [AudioSegment] = []
+        for segment in all.reversed() {
+            guard remaining > 0 else { return (recent, true) }
+            let wanted = Int(remaining * segment.sampleRate)
+            if segment.samples.count <= wanted {
+                recent.insert(segment, at: 0)
+                remaining -= Double(segment.samples.count) / segment.sampleRate
+            } else {
+                let tail = Array(segment.samples.suffix(wanted))
+                recent.insert(AudioSegment(samples: tail, sampleRate: segment.sampleRate), at: 0)
+                return (recent, true)
+            }
+        }
+        return (recent, false)
+    }
+
     func discard() {
         tearDownTap()
         lock.lock()

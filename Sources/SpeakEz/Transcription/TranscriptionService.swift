@@ -73,6 +73,13 @@ actor TranscriptionService {
         return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// A quick transcription of recent audio for the live preview, or nil
+    /// when the models are not loaded yet. Same model as the final pass.
+    func preview(_ segments: [AudioSegment]) async -> String? {
+        guard manager != nil else { return nil }
+        return try? await transcribe(segments)
+    }
+
     private func resampled(_ segments: [AudioSegment]) throws -> [Float] {
         var samples16k: [Float] = []
         for segment in segments {

@@ -12,6 +12,7 @@ final class DictationController {
     private let hotkey = HotkeyMonitor()
     private let recorder = AudioRecorder()
     private let overlay = RecordingOverlayPanel()
+    private let ghost = GhostTextPanel()
     private let inserter = TextInserter()
     private(set) var transcription: TranscriptionService!
 
@@ -29,6 +30,7 @@ final class DictationController {
 
     private var maxDurationTimer: Timer?
     private var pipelineTask: Task<Void, Never>?
+    private var previewTask: Task<Void, Never>?
     private var pendingTranscript: String = ""
     /// What the speech model heard, before any refinement, for the history.
     private var pendingRawTranscript: String = ""
@@ -137,6 +139,7 @@ final class DictationController {
                 recordingStartedAt = Date()
                 overlay.show(.recording)
                 startMaxDurationTimer()
+                startLivePreview()
             } catch {
                 NSLog("DictationController: mic start failed: %@", "\(error)")
                 handle(.failed(reason: "Could not start the microphone"))
@@ -144,6 +147,9 @@ final class DictationController {
 
         case .stopRecordingThenTranscribe:
             stopMaxDurationTimer()
+            // The ghost text stays up while transcribing, so there is no
+            // blank gap before the real text lands.
+            stopLivePreview(clearGhost: false)
             let heldSeconds = recordingStartedAt.map { -$0.timeIntervalSinceNow } ?? 0
             recordingStartedAt = nil
             overlay.show(.processing)
@@ -177,17 +183,20 @@ final class DictationController {
 
         case .discardRecording:
             stopMaxDurationTimer()
+            stopLivePreview()
             recordingStartedAt = nil
             recorder.discard()
             overlay.hide()
 
         case .abortProcessing:
+            stopLivePreview()
             pipelineTask?.cancel()
             pipelineTask = nil
             overlay.hide()
 
         case .reportError(let message):
             stopMaxDurationTimer()
+            stopLivePreview()
             recordingStartedAt = nil
             recorder.discard()
             pipelineTask?.cancel()
@@ -203,6 +212,7 @@ final class DictationController {
             let text = try await transcription.transcribe(segments)
             guard !Task.isCancelled, machine.state == .processing else { return }
             if text.isEmpty {
+                stopLivePreview()
                 machine.handle(.failed(reason: ""))
                 onStateChange?(machine.state)
                 overlay.show(.error("Didn't catch anything"))
@@ -299,6 +309,7 @@ final class DictationController {
     }
 
     private func deliver(_ text: String) {
+        stopLivePreview()
         let outcome = inserter.insert(text)
         overlay.hide()
         switch outcome {
@@ -312,6 +323,66 @@ final class DictationController {
             flashError("Can't dictate into a password field")
         }
         pendingTranscript = ""
+    }
+
+    // MARK: - Live preview
+
+    /// While recording, repeatedly transcribes the most recent audio and
+    /// shows it as gray text at the cursor (or in the capsule when the
+    /// cursor cannot be located). Preview only: the inserted text always
+    /// comes from the full recording.
+    private func startLivePreview() {
+        stopLivePreview()
+        guard settings.livePreview else { return }
+        let level = settings.refinementLevel
+        let rules =
+            level == .off
+            ? nil
+            : RulesRefiner(
+                lexicon: store.loadFillers(), vocabulary: store.loadVocabulary(),
+                options: settings.refinementOptions)
+
+        previewTask = Task { [weak self] in
+            if let caret = await CaretLocator.locate() {
+                guard let self, !Task.isCancelled else { return }
+                self.ghost.attach(to: caret)
+            }
+            var previewedSeconds = 0.0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard let self, !Task.isCancelled, self.machine.state == .recording else { return }
+                let captured = self.recorder.capturedDuration
+                guard captured - previewedSeconds >= LivePreview.minimumNewAudioSeconds else {
+                    continue
+                }
+                previewedSeconds = captured
+                let recent = self.recorder.recentAudio(seconds: LivePreview.audioWindowSeconds)
+                guard let heard = await self.transcription.preview(recent.segments),
+                    !Task.isCancelled, self.machine.state == .recording
+                else { continue }
+                self.showPreview(heard, audioWasTrimmed: recent.trimmed, rules: rules)
+            }
+        }
+    }
+
+    private func showPreview(_ heard: String, audioWasTrimmed: Bool, rules: RulesRefiner?) {
+        let text = LivePreview.previewText(
+            heard: heard, audioWasTrimmed: audioWasTrimmed, rules: rules)
+        if ghost.isAttached {
+            ghost.show(LivePreview.displayText(text, audioWasTrimmed: audioWasTrimmed))
+        } else {
+            overlay.model.preview = LivePreview.displayText(
+                text, audioWasTrimmed: audioWasTrimmed, maxCharacters: 80)
+            overlay.refreshLayout()
+        }
+    }
+
+    private func stopLivePreview(clearGhost: Bool = true) {
+        previewTask?.cancel()
+        previewTask = nil
+        if clearGhost {
+            ghost.reset()
+        }
     }
 
     // MARK: - Helpers

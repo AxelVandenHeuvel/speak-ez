@@ -19,6 +19,9 @@ final class OverlayModel {
     var level: Float = 0
     /// Secondary caption, e.g. "Tap Right Option to stop" in toggle mode.
     var hint: String?
+    /// Live preview of what is being heard, shown here only when the text
+    /// cursor could not be located to draw it in place.
+    var preview: String?
 }
 
 /// A small always-on-top, non-activating capsule at the bottom of the screen.
@@ -45,13 +48,14 @@ final class RecordingOverlayPanel {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hostingView = NSHostingView(
-            rootView: OverlayView(phase: .hidden, hint: nil, model: model))
+            rootView: OverlayView(phase: .hidden, hint: nil, preview: nil, model: model))
         panel.contentView = hostingView
     }
 
     func show(_ phase: OverlayPhase) {
         model.phase = phase
         model.hint = nil
+        model.preview = nil
         refreshLayout()
         panel.orderFrontRegardless()
     }
@@ -61,7 +65,8 @@ final class RecordingOverlayPanel {
     /// measurement below sees the new content synchronously; otherwise the
     /// panel gets sized against the previous state and clips or hides text.
     func refreshLayout() {
-        hostingView.rootView = OverlayView(phase: model.phase, hint: model.hint, model: model)
+        hostingView.rootView = OverlayView(
+            phase: model.phase, hint: model.hint, preview: model.preview, model: model)
         var size = hostingView.fittingSize
         size.width = max(size.width, 60)
         size.height = max(size.height, 44)
@@ -73,6 +78,7 @@ final class RecordingOverlayPanel {
         model.phase = .hidden
         model.level = 0
         model.hint = nil
+        model.preview = nil
         panel.orderOut(nil)
     }
 
@@ -93,6 +99,7 @@ final class RecordingOverlayPanel {
 struct OverlayView: View {
     let phase: OverlayPhase
     let hint: String?
+    let preview: String?
     /// Only the live mic level is read through the model; it animates
     /// without affecting layout.
     let model: OverlayModel
@@ -106,6 +113,16 @@ struct OverlayView: View {
                 Image(systemName: "mic.fill")
                     .foregroundStyle(.red)
                 LevelBars(level: model.level)
+                if let preview, !preview.isEmpty {
+                    // One line, trimmed from the front so the newest words
+                    // stay visible.
+                    Text(preview)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                        .frame(maxWidth: 420, alignment: .leading)
+                }
                 if let hint {
                     Text(hint)
                         .font(.caption)
