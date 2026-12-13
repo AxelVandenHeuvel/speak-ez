@@ -46,6 +46,16 @@ Cleanup has three levels, switchable from the menu bar:
 The refiner is told to clean, not rewrite.
 If the model is slow or returns something that is not recognizably your sentence, you get the rules-based result instead.
 
+Both levels understand spoken self-correction, so you can fix a slip without touching the keyboard:
+
+- "Send it Monday. Scratch that. Send it Tuesday." types "Send it Tuesday."
+- "I think we should ship. Actually, delete that last sentence. Let's wait." types "Let's wait."
+- "Delete the last word" and "delete the last two words" remove just those words.
+- "Meet at five, no wait, six" types "Meet at six." Basic handles swaps of like-for-like values (numbers, days, months); AI also handles open-ended ones like "send it to Anna, I mean Maria".
+
+Corrections only reach back within the current recording, and ordinary sentences like "there was no wait at the clinic" are left alone.
+Turn it off with "Apply Spoken Corrections" under Cleanup Includes.
+
 ## Live preview
 
 While you talk, what speakEZ is hearing shows up as gray text right where it will be inserted, continuing from your cursor and wrapping like typed text.
@@ -110,12 +120,13 @@ Things I am planning to build, roughly in order.
 Open an issue if one of these matters to you; it helps me prioritize.
 
 - [x] Dictation history in the menu bar: see what was heard vs what was typed, copy either
-- [x] Granular cleanup toggles: fillers, stutters, vocabulary, and capitalization as independent switches
+- [x] Granular cleanup toggles: fillers, stutters, vocabulary, capitalization, and spoken corrections as independent switches
 - [x] URL scheme and CLI (`speakez://toggle`) for Raycast, Keyboard Maestro, and scripts
 - [x] Live preview: gray text at the cursor showing what is being heard while you talk
 - [ ] Per-app tone profiles: casual in Slack, formal in Mail, technical terms preserved in terminals and editors
 - [ ] Keyword boosting: feed your vocabulary into the speech model itself for better jargon recognition
-- [ ] Spoken self-correction: "meet at five, no wait, six" comes out as "Meet at six."
+- [x] Spoken self-correction: "meet at five, no wait, six" comes out as "Meet at six."
+- [ ] Self-correction across dictations: "scratch that" at the start of a new recording deletes the previous dictation's text
 - [ ] Local context awareness: cleanup can see a few hundred characters around your cursor so on-screen names and terms are spelled right; stays on-device like everything else
 
 ## Requirements

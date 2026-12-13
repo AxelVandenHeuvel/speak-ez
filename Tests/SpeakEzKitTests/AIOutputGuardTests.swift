@@ -81,6 +81,57 @@ import Testing
         #expect(accept("push it", "“Push it.”") == "Push it.")
     }
 
+    // MARK: - Spoken self-corrections
+
+    private func acceptCorrection(_ input: String, _ output: String) -> String? {
+        AIOutputGuard.accept(
+            input: input, output: output, vocabulary: vocabulary, allowCorrections: true)
+    }
+
+    @Test func acceptsInlineCorrection() {
+        let input = "Send it to Anna, I mean Maria, before lunch tomorrow."
+        let output = "Send it to Maria before lunch tomorrow."
+        #expect(acceptCorrection(input, output) == output)
+        #expect(acceptCorrection("Meet at five, no wait, six.", "Meet at six.") == "Meet at six.")
+    }
+
+    @Test func acceptsTakingBackAWholeSentence() {
+        let input = "I think we should ship. Actually delete that last sentence. Let's wait."
+        #expect(acceptCorrection(input, "Let's wait.") == "Let's wait.")
+        // Only when corrections are on.
+        #expect(accept(input, "Let's wait.") == nil)
+    }
+
+    @Test func correctionMayTakeBackAVocabularyTerm() {
+        #expect(acceptCorrection("Open tmux, I mean herdr, and check the logs.", "Open herdr and check the logs.")
+            == "Open herdr and check the logs.")
+    }
+
+    @Test func correctionCannotInventAVocabularyTerm() {
+        #expect(acceptCorrection("Open the shell, no wait, the editor.", "Open the editor. herdr") == nil)
+    }
+
+    @Test func rejectsDroppingWordsAfterTheCue() {
+        #expect(acceptCorrection(
+            "Meet at five, no wait, six. Bring the slides and the demo laptop for the client.",
+            "Meet at six.") == nil)
+    }
+
+    @Test func correctionsDoNotExcuseDropsWithoutACue() {
+        #expect(acceptCorrection(
+            "Run this on my phone to test. How do I do that?",
+            "Run this on my phone to test.") == nil)
+        #expect(acceptCorrection(
+            "There was no wait at the clinic, so we went home early today.",
+            "We went home early today.") == nil)
+    }
+
+    @Test func correctionsDoNotExcuseAnswering() {
+        #expect(acceptCorrection(
+            "What is an S3 bucket, I mean an S3 object?",
+            "An S3 object is a file stored in an S3 bucket along with its metadata.") == nil)
+    }
+
     // MARK: - Vocabulary re-application
 
     @Test func vocabularyOnlyRestoresSpellingWithoutOtherEdits() {

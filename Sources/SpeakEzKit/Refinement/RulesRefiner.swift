@@ -3,8 +3,9 @@ import Foundation
 /// Deterministic, instant transcript cleanup:
 /// 1. strips filler words and phrases ("um", "uh", ...),
 /// 2. collapses stutters ("the the", "I think I think"),
-/// 3. applies custom vocabulary corrections,
-/// 4. tidies the punctuation and capitalization damage the edits leave behind.
+/// 3. applies the speaker's spoken self-corrections ("scratch that"),
+/// 4. applies custom vocabulary corrections,
+/// 5. tidies the punctuation and capitalization damage the edits leave behind.
 ///
 /// Runs in well under a millisecond for any realistic dictation, so it adds
 /// nothing to the release-to-text latency.
@@ -32,7 +33,8 @@ public struct RulesRefiner: TextRefiner {
             lexicon: FillerLexicon(words: []), vocabulary: vocabulary,
             options: RefinementOptions(
                 removeFillers: false, collapseStutters: false,
-                applyVocabulary: true, fixCapitalization: false))
+                applyVocabulary: true, fixCapitalization: false,
+                applySpokenCorrections: false))
     }
 
     public func refine(_ text: String) async throws -> String {
@@ -46,6 +48,9 @@ public struct RulesRefiner: TextRefiner {
         }
         if options.collapseStutters {
             tokens = collapseRepeats(tokens)
+        }
+        if options.applySpokenCorrections {
+            tokens = SpokenCorrections.apply(tokens)
         }
         if options.applyVocabulary, let corrector {
             tokens = applyVocabulary(tokens, corrector: corrector)

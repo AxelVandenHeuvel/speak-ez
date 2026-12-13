@@ -239,9 +239,12 @@ final class DictationController {
             let ruleRefined = rules.refineSync(pendingTranscript)
             pendingTranscript = ruleRefined
 
-            if level == .ai {
+            if level == .ai, !ruleRefined.isEmpty {
                 let terms = vocabulary.filter(\.enabled).map(\.text)
-                if let polished = await AIRefiner.refine(ruleRefined, vocabulary: terms) {
+                if let polished = await AIRefiner.refine(
+                    ruleRefined, vocabulary: terms,
+                    applyCorrections: settings.refinementOptions.applySpokenCorrections)
+                {
                     // The model never sees the vocabulary, so re-apply it to
                     // restore canonical spellings the model may have altered.
                     pendingTranscript =
@@ -310,7 +313,8 @@ final class DictationController {
 
     private func deliver(_ text: String) {
         stopLivePreview()
-        let outcome = inserter.insert(text)
+        // Everything was taken back ("... scratch that."): nothing to paste.
+        let outcome: InsertionOutcome = text.isEmpty ? .inserted : inserter.insert(text)
         overlay.hide()
         switch outcome {
         case .inserted:

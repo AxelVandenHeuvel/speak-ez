@@ -127,7 +127,9 @@ enum TranscribeCLI {
             }
             let start = Date()
             let terms = VocabularyStore.standard().loadVocabulary().filter(\.enabled).map(\.text)
-            if let polished = await AIRefiner.refine(text, vocabulary: terms) {
+            if let polished = await AIRefiner.refine(
+                text, vocabulary: terms, applyCorrections: true)
+            {
                 print("REFINED: \(polished)")
                 FileHandle.standardError.write(
                     String(format: "took %.2fs\n", Date().timeIntervalSince(start))

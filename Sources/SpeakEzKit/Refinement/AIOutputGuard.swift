@@ -14,16 +14,31 @@ import Foundation
 ///
 /// Rejecting is always safe: the fallback is the deterministic rules output,
 /// so every check errs on the side of rejecting.
+///
+/// The one sanctioned way for words to disappear is a spoken self-correction
+/// ("meet at five, no wait, six"). With `allowCorrections`, the words a
+/// correction cue can take back (the cue itself and what precedes it in its
+/// sentence, see `SpokenCorrections.correctableSpans`) may be dropped on top
+/// of the usual tolerance. Words after a cue still have to survive, and
+/// without a cue in the input nothing changes.
 public enum AIOutputGuard {
     /// Returns the output ready to insert, or nil to fall back.
     /// `vocabulary` is the user's enabled terms (canonical spellings).
-    public static func accept(input: String, output: String, vocabulary: [String]) -> String? {
+    /// `allowCorrections` permits dropping what a spoken correction takes back.
+    public static func accept(
+        input: String, output: String, vocabulary: [String], allowCorrections: Bool = false
+    ) -> String? {
         let candidate = unwrapQuotes(output.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !candidate.isEmpty else { return nil }
 
-        // A cleanup is roughly the same length as what was said.
+        let correctable = allowCorrections ? SpokenCorrections.correctableSpans(in: input) : []
+
+        // A cleanup is roughly the same length as what was said. A
+        // correction can legitimately take back most of it ("I think we
+        // should ship. Scratch that. Let's wait."), so then only the upper
+        // bound applies; the word checks below still pin down what may go.
         let ratio = Double(candidate.count) / Double(max(input.count, 1))
-        guard ratio > 0.3, ratio < 1.6 else { return nil }
+        guard ratio < 1.6, ratio > 0.3 || !correctable.isEmpty else { return nil }
 
         // Dictation arrives as one block; a cleanup never needs to split it
         // into paragraphs. Extra line breaks are how echoed scaffolding and
@@ -40,22 +55,24 @@ public enum AIOutputGuard {
 
         // The input already has the user's spellings applied, so every
         // vocabulary term must survive exactly: none invented, none mangled.
+        // Only a correction may take one back.
         for term in vocabulary {
             let termWords = words(in: term)
             guard !termWords.isEmpty else { continue }
-            if occurrences(of: termWords, in: outputWords)
-                != occurrences(of: termWords, in: inputWords)
-            {
-                return nil
-            }
+            let said = occurrences(of: termWords, in: inputWords)
+            let takeBackable = correctable.reduce(0) { $0 + occurrences(of: termWords, in: $1) }
+            let kept = occurrences(of: termWords, in: outputWords)
+            guard kept <= said, kept >= said - takeBackable else { return nil }
         }
 
         // Grammar fixes add or drop a few small words ("a", "it", "and").
         // More than that means the model wrote something of its own, or
         // threw away part of what was said.
         let tolerance = max(3, inputWords.count / 5)
+        let dropped = missingWords(of: inputWords, from: outputWords)
+        let unexplainedDrops = missingCount(of: dropped, from: correctable.flatMap { $0 })
         guard missingCount(of: outputWords, from: inputWords) <= tolerance,
-            missingCount(of: inputWords, from: outputWords) <= tolerance
+            unexplainedDrops <= tolerance
         else { return nil }
 
         return candidate
@@ -102,14 +119,20 @@ public enum AIOutputGuard {
     /// How many words of `words` (counted with multiplicity) have no
     /// counterpart in `reference`.
     private static func missingCount(of words: [String], from reference: [String]) -> Int {
+        missingWords(of: words, from: reference).count
+    }
+
+    /// The words of `words` (with multiplicity) that have no counterpart in
+    /// `reference`.
+    private static func missingWords(of words: [String], from reference: [String]) -> [String] {
         var available: [String: Int] = [:]
         for word in reference { available[word, default: 0] += 1 }
-        var missing = 0
+        var missing: [String] = []
         for word in words {
             if let count = available[word], count > 0 {
                 available[word] = count - 1
             } else {
-                missing += 1
+                missing.append(word)
             }
         }
         return missing

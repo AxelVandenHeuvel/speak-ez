@@ -30,17 +30,39 @@ public struct RefinementOptions: Codable, Equatable, Sendable {
     public var collapseStutters: Bool
     public var applyVocabulary: Bool
     public var fixCapitalization: Bool
+    /// Spoken self-corrections ("scratch that", "five, no wait, six") edit
+    /// the text instead of being typed. In AI mode the model also applies
+    /// the open-ended ones rules cannot.
+    public var applySpokenCorrections: Bool
 
     public init(
         removeFillers: Bool = true,
         collapseStutters: Bool = true,
         applyVocabulary: Bool = true,
-        fixCapitalization: Bool = true
+        fixCapitalization: Bool = true,
+        applySpokenCorrections: Bool = true
     ) {
         self.removeFillers = removeFillers
         self.collapseStutters = collapseStutters
         self.applyVocabulary = applyVocabulary
         self.fixCapitalization = fixCapitalization
+        self.applySpokenCorrections = applySpokenCorrections
+    }
+
+    /// Options saved before a pass existed decode with that pass at its
+    /// default, instead of failing and resetting every toggle.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = RefinementOptions()
+        func value(_ key: CodingKeys, _ fallback: Bool) throws -> Bool {
+            try container.decodeIfPresent(Bool.self, forKey: key) ?? fallback
+        }
+        removeFillers = try value(.removeFillers, defaults.removeFillers)
+        collapseStutters = try value(.collapseStutters, defaults.collapseStutters)
+        applyVocabulary = try value(.applyVocabulary, defaults.applyVocabulary)
+        fixCapitalization = try value(.fixCapitalization, defaults.fixCapitalization)
+        applySpokenCorrections = try value(
+            .applySpokenCorrections, defaults.applySpokenCorrections)
     }
 
     public static let all = RefinementOptions()

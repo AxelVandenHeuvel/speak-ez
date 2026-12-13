@@ -252,6 +252,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("Collapse Stutters", "collapseStutters", options.collapseStutters),
             ("Apply Vocabulary", "applyVocabulary", options.applyVocabulary),
             ("Fix Capitalization", "fixCapitalization", options.fixCapitalization),
+            (
+                "Apply Spoken Corrections", "applySpokenCorrections",
+                options.applySpokenCorrections
+            ),
         ]
         for (title, key, enabled) in toggles {
             let item = NSMenuItem(
@@ -278,6 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "collapseStutters": options.collapseStutters.toggle()
         case "applyVocabulary": options.applyVocabulary.toggle()
         case "fixCapitalization": options.fixCapitalization.toggle()
+        case "applySpokenCorrections": options.applySpokenCorrections.toggle()
         default: return
         }
         settings.refinementOptions = options
