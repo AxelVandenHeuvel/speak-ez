@@ -179,7 +179,7 @@ public enum RunOnSplitter {
 
     private static func capitalizeWord(at index: Int, in tokens: inout [Token]) {
         guard case .word(let word) = tokens[index], let first = word.first else { return }
-        tokens[index] = .word(first.uppercased() + word.dropFirst())
+        tokens[index] = .word(first.uppercased() + String(word.dropFirst()))
     }
 
     /// Ranges of the sentences in `text`: runs ending in . ! or ? followed

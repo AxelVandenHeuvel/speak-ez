@@ -201,8 +201,8 @@ public struct PreviewStream: Sendable {
         guard !letters(headWord).isEmpty, letters(headWord) == letters(contextWord) else {
             return join(head, piece)
         }
-        let bare = headWord.dropLast(trailing(headWord).count)
-        let reconciled = String(head[..<lastSpace]) + bare + trailing(contextWord)
+        let bare = String(head.dropLast(trailing(headWord).count))
+        let reconciled = bare + trailing(contextWord)
         // The piece's own first word already has the case its pass chose.
         return reconciled + " " + piece
     }
