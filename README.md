@@ -1,8 +1,8 @@
-# ![speakEZ](Assets/speakEZ.png)
+<a name="speakez"></a>![speakEZ](Assets/speakEZ.png)
 
 <p align="center">
   <strong>Free, on-device dictation for Mac.</strong><br>
-  Hold a key to see your words as you speak.<br>
+  Hold a key to type as you speak.<br>
   Release it to clean up the draft.
 </p>
 
