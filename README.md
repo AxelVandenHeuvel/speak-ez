@@ -1,176 +1,147 @@
-# speakEZ
+# ![speakEZ](Assets/speakEZ.png)
 
-**Free, open-source dictation for Apple Silicon Macs.**
-Hold **Right Option**, speak with the cursor in a text field, then release to clean up the result.
-Speech recognition and cleanup run on your Mac, with no account, subscription, or telemetry.
+<p align="center">
+  <strong>Free, on-device dictation for Mac.</strong><br>
+  Hold a key to see your words as you speak.<br>
+  Release it to clean up the draft.
+</p>
 
-![Live dictation in a message. When the speaker corrects Thursday to Friday morning, speakEZ updates the draft in place.](Assets/type-as-you-speak.gif)
+<p align="center">
+  <a href="https://github.com/AxelVandenHeuvel/speak-ez/releases/latest"><strong>Download</strong></a>
+  &nbsp;·&nbsp; <a href="#install">Homebrew</a>
+  &nbsp;·&nbsp; <a href="#privacy">Privacy</a>
+</p>
 
-> “I'll send the release notes on Thursday, no wait, Friday morning.”
+![A draft updates in place as the speaker changes the day from Thursday to Friday morning.](Assets/type-as-you-speak.gif)
 
-The draft ends up saying **“I'll send the release notes on Friday morning.”**
-You can pause to think, change your mind mid-sentence, or keep going in a second dictation.
+<p align="center">
+  “I’ll send the release notes on <del>Thursday, no wait,</del> <strong>Friday morning.</strong>”
+</p>
 
 ## Install
 
-Requires an Apple Silicon Mac running macOS 14 or later.
+You’ll need an **Apple Silicon Mac with macOS 14 or later**.
+speakEZ is open source, signed with Developer ID, and notarized by Apple.
 
-### Latest release
+[Download the latest release](https://github.com/AxelVandenHeuvel/speak-ez/releases/latest), open the ZIP, and drag **speakEZ** into Applications.
 
-Install the [signed and notarized release](https://github.com/AxelVandenHeuvel/speak-ez/releases/latest) with Homebrew.
-
-```sh
-brew install --cask axelvandenheuvel/tap/speakez
-```
-
-If you already installed it with Homebrew, run `brew upgrade --cask speakez`.
-
-### Latest source
-
-The demos on this page show the current `main` branch.
-For features that haven't reached Homebrew yet, build from source with the [installer](install.sh).
+If you use **Homebrew**, run these commands in Terminal.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/AxelVandenHeuvel/speak-ez/main/install.sh | sh
+brew tap axelvandenheuvel/tap
+brew install --cask speakez
 ```
 
-The script builds speakEZ locally and installs it in `/Applications`.
-It offers to install the Xcode Command Line Tools if needed.
+To update, run `brew upgrade --cask speakez`.
+
+<a name="latest-source"></a>
+You can also [build from source](.github/CONTRIBUTING.md#build-from-source).
 
 ### First dictation
 
-1. Allow **Microphone** for recording, **Input Monitoring** for the trigger key, and **Accessibility** for typing into other apps.
-2. Click the waveform icon in the menu bar and choose **Relaunch speakEZ** to apply the permissions.
-3. Wait for **Speech model: ready** after the one-time download of about 1 GB.
-4. Open a blank note, hold **Right Option**, say “Let’s meet at six,” and release.
-
-## How it works
-
-speakEZ uses NVIDIA's Parakeet v3 through [FluidAudio](https://github.com/FluidInference/FluidAudio) for on-device speech recognition.
-Choose a cleanup level in the menu bar under **Refinement**.
-
-| Level | What happens on release |
-| --- | --- |
-| Off | Keeps the raw transcript. |
-| Basic (default) | Removes fillers and stutters, tidies punctuation, applies your vocabulary, and handles spoken corrections. |
-| AI | Starts with Basic, then uses Apple's on-device model for grammar and sentence breaks. |
-
-AI cleanup requires macOS 26 or later with Apple Intelligence enabled.
-If the model is unavailable, takes too long, or drops a meaningful word, speakEZ falls back to the rules-based cleanup.
-
-### Correct yourself as you speak
-
-| You say | speakEZ types |
-| --- | --- |
-| Meet at five, no wait, six. | Meet at six. |
-| I think we should ship. Actually, delete that last sentence. Let's wait. | Let's wait. |
-| We need the the new build. | We need the new build. |
-
-Basic handles swaps between numbers, weekdays, and months.
-AI can also handle open-ended corrections such as “send it to Anna, I mean Maria.”
-You can switch off **Apply Spoken Corrections** under **Cleanup Includes**.
+1. Open **speakEZ** from Applications and click the waveform icon in the menu bar.
+2. Allow **Microphone** for recording, **Input Monitoring** for the trigger key, and **Accessibility** for typing.
+   Choose **Relaunch speakEZ** if the menu offers it.
+3. Wait for the speech model to download once (about 1 GB).
+   The model status disappears from the menu when it’s ready.
+4. Open a blank note, hold <kbd>Right Option</kbd>, and say “Meet at five, no wait, six.”
+   Release the key and you should see **Meet at six.**
 
 ## Type as you speak
 
-Your words are typed into the text box as you say them, like macOS Dictation, so the box grows and wraps exactly as it will with the final text.
-The preview waits for the speech model to hear a word twice and keeps the last word back until another word or a pause follows.
-Spoken corrections and your cleanup settings can still change the text as you talk.
-When you let go, speakEZ transcribes the whole recording again and applies your chosen cleanup level.
-Turn it off with "Type as You Speak" in the menu to have the text appear only when you let go.
+speakEZ types directly into the field you’re using.
+It checks words across multiple transcription passes before showing them and keeps a few seconds of context when you pause to think.
+When you release the key, speakEZ transcribes the full recording again and updates the draft in place.
+Turn off **Type as You Speak** in the menu bar if you prefer to see text only after you release the key.
 
-During a short pause, speakEZ keeps a few seconds of earlier speech for context so you can speak slowly.
-Once the last word settles, transcription waits for you to resume.
-Live text uses spaces for line breaks to avoid sending a chat message by accident.
-Press **Esc** to cancel and remove the preview while the editor still has focus.
+Say **“scratch that”** to take back a sentence.
+If the editor lets speakEZ read the text before the cursor, you can even correct a previous dictation.
 
-Consecutive dictations get a space between them.
-In apps that hide the text before the cursor, speakEZ remembers how to join consecutive dictations in the same window until you type or click.
+![Saying “Wait, scratch that. I’ll email them tonight instead.” replaces the previous sentence about calling the vendor.](Assets/scratch-that.gif)
 
-If the editor lets speakEZ read the text before the cursor, you can take back a sentence from an earlier dictation.
-In this example, “Wait, scratch that” removes the plan to call the vendor.
+- **Pause between thoughts.** Consecutive dictations get a space between them.
+  In editors that hide the cursor, typing or clicking resets this spacing.
+- **Cancel a recording.** Press <kbd>Esc</kbd> to remove the preview while the original field still has focus.
+- **Recover a draft.** If speakEZ loses track of the field during cleanup, it leaves the draft alone.
+  In **History**, select the dictation and choose **Copy Final Text**.
 
-![The speaker says “Wait, scratch that. I'll email them tonight instead.” and the last sentence changes.](Assets/scratch-that.gif)
+### Choose how much to clean up
 
-### History and privacy
+Open **Refinement** in the menu bar to choose a level.
 
-If speakEZ loses track of the field during cleanup, it leaves the draft alone and saves the final text in **History**.
-Choose **Copy Final Text** to recover it.
-The last 20 dictations, including the raw and cleaned text, are stored locally in `~/Library/Application Support/speakEZ/history.json`.
-Use **History** → **Clear History** to remove them.
-speakEZ doesn't send your audio or transcripts to a transcription service.
+| Level | What changes |
+| --- | --- |
+| Off | Keeps the raw transcript. |
+| Basic (default) | Removes fillers and stutters, tidies punctuation, and applies your vocabulary and spoken corrections. |
+| AI | Starts with Basic and uses Apple’s on-device model for grammar and sentence breaks. |
 
-## Vocabulary
+AI cleanup requires macOS 26 or later with Apple Intelligence enabled.
+If the model is unavailable, takes too long, or drops an important word, speakEZ keeps the Basic cleanup.
 
-Speech models mangle jargon.
-Mine kept hearing "tea mux" for tmux, which is why this exists.
+Basic handles corrections to numbers, weekdays, and months.
+AI can also handle changes like “send it to Anna, I mean Maria.”
+Under **Refinement → Cleanup Includes**, you can switch individual corrections on or off.
 
-Choose **Add Vocabulary Term…** in the menu bar and enter the spelling you want.
-You can add the mishearings as aliases.
+## Make it yours
+
+### Trigger key
+
+The default is <kbd>Right Option</kbd>.
+Pressing another key while holding it cancels the recording so you can use your usual shortcuts.
+Choose **Trigger → Set Custom Trigger Key…** to record a different key or shortcut.
+Select **Tap to Toggle** to start and stop with a tap.
+Recordings stop after five minutes.
+
+<details>
+<summary>Shortcuts, Raycast, and scripts</summary>
+
+Use these commands from Terminal, a shortcut, or a Stream Deck.
+
+```sh
+open "speakez://toggle"
+open "speakez://start"
+open "speakez://stop"
+open "speakez://cancel"
+```
+
+The app binary at `/Applications/speakEZ.app/Contents/MacOS/speakEZ` also accepts `--toggle`, `--start`, `--stop`, and `--cancel`.
+Stopping inserts the result.
+Cancelling discards the recording.
+
+</details>
+
+### Vocabulary
+
+My Mac kept hearing “tea mux” when I said `tmux`.
+Choose **Vocabulary → Add Term…** and enter the spelling you want, along with any common mishearings.
 
 | Term | Sound-alikes |
 | --- | --- |
 | `tmux` | tea mux, teemux |
 | `PostgreSQL` | postgres sequel |
 
-speakEZ also matches close spellings with the same first letter.
-You can edit the JSON files directly in `~/Library/Application Support/speakEZ/`.
+## Privacy
 
-## Trigger key
+speakEZ transcribes audio locally with NVIDIA Parakeet v3 through [FluidAudio](https://github.com/FluidInference/FluidAudio).
+Optional AI cleanup also runs on the device.
+Your audio and transcripts stay on your Mac.
+There’s no account, subscription, or telemetry.
 
-The default is **Right Option**.
-If you press another key while holding it, speakEZ cancels the recording so the shortcut can go through.
+**History** keeps your last 20 dictations, including the raw transcript and the final text.
+Choose **History → Clear History** to remove them.
+The history file lives at `~/Library/Application Support/speakEZ/history.json`.
 
-Choose a preset or use **Set Custom Trigger Key…** to record a key or a two-key combination such as ⌃S.
-Tap-to-toggle mode lets you dictate hands-free between taps.
-Esc cancels a recording, and recordings stop after five minutes.
+## Contribute
 
-## Scripting
+[Report a bug](https://github.com/AxelVandenHeuvel/speak-ez/issues/new) or [build and test speakEZ](.github/CONTRIBUTING.md).
+For dictation issues, include the app you were typing in and a short example with any personal details removed.
 
-Use the URL scheme to drive dictation from Raycast, Shortcuts, Keyboard Maestro, a Stream Deck, or a foot pedal.
+### Roadmap
 
-```sh
-open "speakez://toggle"   # start recording; stop and insert if already recording
-open "speakez://start"
-open "speakez://stop"
-open "speakez://cancel"
-```
+- Choose a writing style for each app.
+- Use custom vocabulary during speech recognition.
+- Use nearby text to spell names and technical terms on device.
 
-The binary also takes the same commands as flags (`/Applications/speakEZ.app/Contents/MacOS/speakEZ --toggle`).
-End a recording with a stop command or the trigger key in toggle mode.
-Esc cancels it.
+---
 
-## Roadmap
-
-- Per-app tone profiles for messages, email, and technical writing
-- Keyword boosting to give the speech model your custom vocabulary
-- On-device context for spelling names and terms visible near the cursor
-
-[Open an issue](https://github.com/AxelVandenHeuvel/speak-ez/issues) with a use case or an example that didn't work as expected.
-
-## Development
-
-```sh
-./Scripts/test.sh          # unit tests, no models or permissions needed
-./Scripts/integration.sh   # real speech pipeline against a fixture recording
-./Scripts/bundle.sh        # build speakEZ.app into build/
-```
-
-To try the preview without a microphone, run the following command and focus an empty test field within three seconds.
-
-```sh
-open -n build/speakEZ.app --args --preview-demo "$PWD/Tests/Fixtures/fixture.wav"
-```
-
-It types the recording into the focused field as if spoken, then 5 seconds of silence with the key still held, and finishes with the final text as a real dictation would, printing every transcription pass and every change typed.
-Add `--env SPEAKEZ_DEMO_HOLD=command` (or `option`) to hold that key down the whole time like a held trigger key.
-Add `--env SPEAKEZ_DEMO_AI=1` to finish with the AI cleanup pass, and `--env SPEAKEZ_DEMO_QUIET=1` to shorten the silence to 1 second.
-The GIFs in this README were recorded this way, with recordings made by `say` and the screen captured by `screencapture -v`.
-Run it through `open` so it uses the app's own Accessibility permission.
-
-The pure logic (refinement rules, vocabulary matching, state machine) lives in `Sources/SpeakEzKit` with no AppKit or ML imports, so it is all unit-testable.
-CI runs the tests and the full pipeline on every push.
-
-## License
-
-[MIT](LICENSE).
-See [NOTICE](NOTICE) for model and library attributions.
+[MIT license](LICENSE) · [Credits](NOTICE) · [Release notes](https://github.com/AxelVandenHeuvel/speak-ez/releases)

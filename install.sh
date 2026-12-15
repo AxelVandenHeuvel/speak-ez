@@ -41,11 +41,11 @@ cat <<'DONE'
 
 speakEZ is installed and running (waveform icon in the menu bar).
 
-Next steps:
   1. Approve the Microphone, Input Monitoring, and Accessibility prompts.
-  2. In the menu bar dropdown, click "Relaunch speakEZ" so the grants apply.
-  3. Wait for "Speech model: ready" (a ~1 GB one-time download), then
-     hold Right Option anywhere, speak, and release.
+  2. Choose "Relaunch speakEZ" in the menu bar if it appears.
+  3. Wait for the one-time speech model download (about 1 GB).
+     The model status disappears from the menu when it’s ready.
+  4. Click in a text field, hold Right Option, speak, and release.
 
-Everything runs on your Mac; nothing is ever uploaded.
+Speech recognition and cleanup run on your Mac.
 DONE
