@@ -171,4 +171,19 @@ import Testing
         #expect(SpokenCorrections.correctableSpans(in: "There was no wait at the clinic.").isEmpty)
         #expect(SpokenCorrections.correctableSpans(in: "Actually, I think five is fine.").isEmpty)
     }
+
+    @Test func aTwoWordCueAfterAPeriodStillSwapsAValue() {
+        // The speech model often writes the pause before "no wait" as a
+        // sentence end.
+        let rules = RulesRefiner()
+        #expect(rules.refineSync("I'll send the notes on Thursday. No wait, Friday morning.")
+            == "I'll send the notes on Friday morning.")
+        #expect(rules.refineSync("Call them today. No wait, tomorrow.") == "Call them tomorrow.")
+    }
+
+    @Test func aOneWordCueAfterAPeriodIsLeftAlone() {
+        let rules = RulesRefiner()
+        #expect(rules.refineSync("We meet Monday. No, Tuesday we rest.")
+            == "We meet Monday. No, Tuesday we rest.")
+    }
 }

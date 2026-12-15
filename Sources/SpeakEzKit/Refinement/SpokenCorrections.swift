@@ -262,9 +262,13 @@ enum SpokenCorrections {
     }
 
     private static func applyReplacement(in tokens: [Token], cueStart: Int, cueEnd: Int) -> [Token]? {
-        // "<before>, <cue>[,] <after>"
-        guard let comma = previousNonWhitespace(tokens, before: cueStart),
-            tokens[comma] == .punctuation(",")
+        // "<before>, <cue>[,] <after>". The speech model often hears the
+        // pause before a two-word cue as a sentence end ("Thursday. No wait,
+        // Friday"), so those also count after a period; a one-word cue after
+        // a period is too often an ordinary sentence ("No, Tuesday we rest").
+        guard let comma = previousNonWhitespace(tokens, before: cueStart) else { return nil }
+        let afterSentenceEnd = tokens[comma] == .punctuation(".")
+        guard tokens[comma] == .punctuation(",") || (afterSentenceEnd && cueEnd - cueStart > 1)
         else { return nil }
 
         var afterStart = skipWhitespace(tokens, from: cueEnd)
@@ -282,6 +286,12 @@ enum SpokenCorrections {
                 replaced.map { tokens[$0].text }, replacement.map { tokens[$0].text })
             {
                 var result = tokens
+                if afterSentenceEnd, let first = replacement.first, case .word(let word) = tokens[first],
+                    let kind = valueKind(word.lowercased()), kind != .weekday, kind != .month
+                {
+                    // It no longer starts a sentence: "Tomorrow" -> "tomorrow".
+                    result[first] = .word(word.lowercased())
+                }
                 result.removeSubrange(replaced[0]..<replacement[0])
                 return result
             }

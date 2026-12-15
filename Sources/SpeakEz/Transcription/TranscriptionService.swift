@@ -74,27 +74,83 @@ actor TranscriptionService {
         return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Audio on each side of a piece that its transcription also hears.
+    static let cutContext = 2.5
+
     /// Transcribes a recording cut at `cuts` (seconds, inside pauses; see
-    /// `PreviewStream.finalCuts`), one model pass per piece, and joins the
-    /// pieces. Recordings longer than one model window otherwise get split
-    /// blindly inside the model, which can drop the word at the seam.
+    /// `PreviewStream.finalCuts`), one model pass per piece. Recordings
+    /// longer than one model window otherwise get split blindly inside the
+    /// model, which can drop the word at the seam.
+    ///
+    /// Each pass also hears `cutContext` seconds of audio on both sides of
+    /// its piece and keeps only the words that start inside the piece. A
+    /// piece heard alone looks like a whole utterance to the model, which
+    /// then ends it with a period and capitalizes the next ("the keyboard
+    /// mods. That I want to do"); with the surrounding speech in its ears
+    /// it punctuates the seam like any other point in a sentence.
     func transcribe(_ segments: [AudioSegment], cuts: [Double]) async throws -> String {
         guard !cuts.isEmpty else { return try await transcribe(segments) }
-        let duration = segments.reduce(0.0) { $0 + Double($1.samples.count) / $1.sampleRate }
+        guard let manager else { throw TranscriptionError.modelsNotReady }
+        let samples = try resampled(segments)
+        let rate = 16_000.0
+        let duration = Double(samples.count) / rate
         let bounds = [0] + cuts + [duration]
         var text = ""
         for (start, end) in zip(bounds, bounds.dropFirst()) {
-            let piece = try await transcribe(AudioSegment.slice(segments, from: start, to: end))
-            text = PreviewStream.joined(text, piece)
+            let isLastPiece = end >= duration
+            let windowStart = max(0, start - Self.cutContext)
+            let windowEnd = isLastPiece ? duration : min(duration, end + Self.cutContext)
+            var window = Array(
+                samples[min(samples.count, Int(windowStart * rate))..<min(samples.count, Int(windowEnd * rate))])
+            guard !window.isEmpty else { continue }
+            // As in `transcribe`: the end of the recording needs trailing
+            // silence or the decoder swallows the last word.
+            if windowEnd >= duration { window.append(contentsOf: [Float](repeating: 0, count: 8000)) }
+
+            var state = TdtDecoderState.make()
+            let result = try await manager.transcribe(window, decoderState: &state)
+            if let timings = result.tokenTimings, !timings.isEmpty {
+                let words = buildWordTimings(from: timings)
+                let piece = words.filter { word in
+                    let time = windowStart + word.startTime
+                    return time >= start - 0.05 && (isLastPiece || time < end)
+                }
+                .map(\.word)
+                .joined(separator: " ")
+                // This pass's version of the last word before the cut.
+                let heardBefore = words.last { windowStart + $0.startTime < start - 0.05 }?.word
+                text = PreviewStream.joiningPiece(piece, after: text, heardBefore: heardBefore)
+            } else {
+                // No timings to tell the context apart: the piece alone.
+                let piece = try await transcribe(AudioSegment.slice(segments, from: start, to: end))
+                text = PreviewStream.joined(text, piece)
+            }
         }
         return text
     }
 
     /// A quick transcription of recent audio for the live preview, or nil
     /// when the models are not loaded yet. Same model as the final pass.
-    func preview(_ segments: [AudioSegment]) async -> String? {
-        guard manager != nil else { return nil }
-        return try? await transcribe(segments)
+    func preview(_ segments: [AudioSegment]) async -> [PreviewStream.HeardWord]? {
+        guard let manager, var samples = try? resampled(segments), !samples.isEmpty else {
+            return nil
+        }
+        // As in `transcribe`: trailing silence so the last word is not lost.
+        samples.append(contentsOf: [Float](repeating: 0, count: 8000))
+        var state = TdtDecoderState.make()
+        guard let result = try? await manager.transcribe(samples, decoderState: &state) else {
+            return nil
+        }
+        guard let timings = result.tokenTimings, !timings.isEmpty else {
+            // No timings: words without times (the stream then never commits
+            // mid-speech, which is safe).
+            return result.text.split(whereSeparator: \.isWhitespace).map {
+                PreviewStream.HeardWord(text: String($0), start: 0, end: .infinity)
+            }
+        }
+        return buildWordTimings(from: timings).map {
+            PreviewStream.HeardWord(text: $0.word, start: $0.startTime, end: $0.endTime)
+        }
     }
 
     private func resampled(_ segments: [AudioSegment]) throws -> [Float] {

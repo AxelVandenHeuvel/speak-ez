@@ -4,9 +4,29 @@ import Foundation
 /// field while the user talks (like macOS Dictation), so the field grows and
 /// wraps exactly as it will with the final text.
 ///
-/// The text already typed is revised in place: keep the longest common
-/// prefix, delete the rest with backspaces, type the new ending.
+/// Once a preview edit has been sent, only an in-place revision can safely
+/// finish the dictation. A rejected revision must never become a full paste.
 public enum LiveTyping {
+    public enum FinalAction: Equatable, Sendable {
+        case paste(String)
+        case revise(String)
+        case leaveAlone
+    }
+
+    /// Decide after the last preview edit has settled. Even if the editor
+    /// stopped acknowledging keystrokes, it may have accepted them.
+    public static func finalAction(
+        context: String, keptContext: String, final: String,
+        sentEdit: Bool, fieldIntact: Bool, fallbackSpacing: Spacing? = nil
+    ) -> FinalAction {
+        // A short recording may have no preview at all. It still belongs
+        // to the field where recording started.
+        guard fieldIntact else { return .leaveAlone }
+        let spaced = joining(final, after: keptContext, fallbackSpacing: fallbackSpacing)
+        if !sentEdit, keptContext == context { return .paste(spaced) }
+        return .revise(keptContext + spaced)
+    }
+
     /// How to turn the text already typed into the desired text.
     public struct Edit: Equatable, Sendable {
         /// Backspaces to press (one per character).
@@ -126,6 +146,20 @@ public enum LiveTyping {
             insert: String(desired.dropFirst(common)))
     }
 
+    /// The only recoverable partial insert is one where the field grew
+    /// exactly as far as the caret moved, at a character boundary. The
+    /// caller must still verify this entire prefix against the field.
+    public static func partialAppend(
+        from current: String, to desired: String, added: Int, caretAdvance: Int
+    ) -> String? {
+        guard added >= 0, added == caretAdvance, desired.hasPrefix(current),
+            added < desired.utf16.count - current.utf16.count
+        else { return nil }
+        let end = desired.utf16.index(desired.utf16.startIndex, offsetBy: current.utf16.count + added)
+        guard let boundary = String.Index(end, within: desired) else { return nil }
+        return String(desired[..<boundary])
+    }
+
     /// Applies spoken corrections in `dictated` that reach back into
     /// `context`, the text already before the cursor ("Wait, scratch that."
     /// right after an earlier dictation removes that dictation's last
@@ -139,15 +173,60 @@ public enum LiveTyping {
             ?? (context, dictated)
     }
 
+    /// All we need to remember between dictations in an editor that
+    /// doesn't expose its text. Never use this as editable context.
+    public enum Spacing: Sendable {
+        case newSentence
+        case continuation
+
+        public init?(after text: String) {
+            guard let last = text.last, !last.isWhitespace else { return nil }
+            self = last.isLetter || last.isNumber || last == "," || last == ";"
+                ? .continuation : .newSentence
+        }
+    }
+
+    /// Tracks consecutive insertions without retaining any dictated text.
+    public struct SpacingMemory<Target: Equatable> {
+        private var target: Target?
+        public private(set) var fallback: Spacing?
+
+        public init() {}
+
+        public mutating func begin(in target: Target, context: String?) {
+            // Even a known empty field takes precedence over the last insertion.
+            if self.target != target || context != nil { fallback = nil }
+            self.target = target
+        }
+
+        public mutating func invalidate(keepingPreview: Bool = false) {
+            target = nil
+            // Removing an already typed separator would rewrite the preview.
+            if !keepingPreview { fallback = nil }
+        }
+
+        /// An empty result restores the field, so keep the prior spacing.
+        /// A failed insertion or intervening manual input breaks the chain.
+        public mutating func finish(final: String, inserted: Bool) {
+            guard inserted, target != nil else {
+                invalidate()
+                return
+            }
+            let text = final.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { fallback = Spacing(after: text) }
+        }
+    }
+
     /// `text` as it should continue `context`: a space when it would
     /// otherwise run into the previous word or sentence ("later.We'd"), and
     /// no sentence-start capital when it continues an unfinished sentence.
-    public static func joining(_ text: String, after context: String) -> String {
+    public static func joining(
+        _ text: String, after context: String, fallbackSpacing: Spacing? = nil
+    ) -> String {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let last = context.last else { return text }
-        guard !last.isWhitespace else { return text }
-        let continuesSentence = last.isLetter || last.isNumber || last == "," || last == ";"
-        let body = continuesSentence ? LivePreview.lowercasingSentenceStart(text) : text
+        let spacing = context.isEmpty ? fallbackSpacing : Spacing(after: context)
+        guard !text.isEmpty, let spacing else { return text }
+        let body = spacing == .continuation ? LivePreview.lowercasingSentenceStart(text) : text
         let attachesToPrevious = text.first.map { ".,;:!?)]}%".contains($0) } ?? false
         return attachesToPrevious ? body : " " + body
     }
@@ -174,7 +253,17 @@ public enum LiveTyping {
         normalized(fieldText) == normalized(typed)
     }
 
+    /// Apps rewrite what is typed in ways that keep its meaning (and its
+    /// length): smart quotes turn "I'll" into "I’ll", and some fields store
+    /// spaces as no-break spaces.
     private static func normalized(_ text: String) -> String {
-        text.replacingOccurrences(of: "\u{00A0}", with: " ")
+        String(text.map { character -> Character in
+            switch character {
+            case "\u{00A0}": return " "
+            case "\u{2018}", "\u{2019}": return "'"
+            case "\u{201C}", "\u{201D}": return "\""
+            default: return character
+            }
+        })
     }
 }

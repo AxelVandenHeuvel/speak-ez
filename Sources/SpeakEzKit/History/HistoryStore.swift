@@ -1,7 +1,7 @@
 import Foundation
 
-/// One completed dictation: what the speech model heard, and what actually
-/// got inserted after refinement.
+/// What the speech model heard and the final text after refinement.
+/// The existing "inserted" key also stores text recovered after an interrupted edit.
 public struct DictationRecord: Codable, Equatable, Sendable {
     public let raw: String
     public let inserted: String

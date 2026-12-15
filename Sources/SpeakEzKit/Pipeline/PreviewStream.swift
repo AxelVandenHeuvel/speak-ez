@@ -1,15 +1,8 @@
 import Foundation
 
-/// Decides what the live preview transcribes, and keeps what it has heard
-/// steady.
-///
-/// Text heard before a pause is committed and never changes again; only the
-/// words since the last pause (the tail) are re-transcribed, and only while
-/// there is new speech. Silence costs nothing and moves nothing, and a long
-/// dictation keeps all of its text instead of losing its start.
-///
-/// Times are seconds into the recording. Pure logic: the caller supplies the
-/// loudness of the captured audio and runs the transcriptions it asks for.
+/// Schedules overlapping transcriptions and appends confirmed words to the
+/// live preview. The recording clock and the word times share the same
+/// time base once a pass's start is added to each word.
 public struct PreviewStream: Sendable {
     /// The loudness of one stretch of captured audio, ending at `end`
     /// (it starts where the previous chunk ended).
@@ -23,84 +16,195 @@ public struct PreviewStream: Sendable {
         }
     }
 
-    /// A transcription to run. When `commits` is true its text becomes
-    /// permanent and the tail restarts at `to`.
+    /// A transcription to run: the audio from `from` to `to`.
     public struct Pass: Equatable, Sendable {
         public var from: Double
         public var to: Double
-        public var commits: Bool
+        /// Whether the pass reaches past the end of the speech so far, so
+        /// its last word was heard whole.
+        public var hearsSpeechEnd: Bool = false
     }
 
-    /// Text heard before the last pause; never changes.
-    public private(set) var committed = ""
-    /// Where the audio after the committed text starts.
-    public private(set) var committedEnd: Double = 0
-    /// What the last pass heard since `committedEnd`.
-    public private(set) var tail = ""
-    /// How far the tail has been transcribed.
-    private var transcribedThrough: Double = 0
+    /// A word a pass heard, with its time in seconds from the pass start.
+    public struct HeardWord: Equatable, Sendable {
+        public var text: String
+        public var start: Double
+        public var end: Double
 
-    /// Silence this long after speech commits the tail.
-    static let pauseToCommit = 0.6
-    /// Audio kept after the last speech before committing, so a pass has
-    /// heard the end of the last word.
+        public init(text: String, start: Double, end: Double) {
+            self.text = text
+            self.start = start
+            self.end = end
+        }
+
+        fileprivate var key: String {
+            text.lowercased().filter { $0.isLetter || $0.isNumber }
+        }
+
+        fileprivate var trailingPunctuation: String {
+            String(text.reversed().prefix { PreviewStream.punctuation.contains($0) }.reversed())
+        }
+    }
+
+    /// Only confirmed words enter the field. Keep the last one's position in
+    /// the recording so the model can hear context again without retyping it.
+    public private(set) var text = ""
+    private var lastShown: HeardWord?
+    private var shownCount = 0
+    private var pending: [String] = []
+    private var earlier: [String] = []
+    private var windowStart = 0.0
+    private var transcribedThrough = 0.0
+    private var needsConfirmation = false
+
+    static let minimumNewAudio = 0.25
     static let trailingAudio = 0.3
-    /// Minimum new audio before another pass is worth running.
-    static let minimumNewAudio = 0.35
-    /// A tail this long without a pause is committed at its quietest point,
-    /// so a pass never grows past one model window (15 s).
-    static let maximumTail = 12.0
+    static let pauseToReset = 2.0
+    static let maximumWindow = 10.0
+    static let contextDuration = 3.0
 
     public init() {}
 
-    /// Everything heard so far, committed text first.
-    public var text: String {
-        Self.join(committed, tail)
-    }
-
-    /// The next transcription to run given the audio captured so far, or nil
-    /// to leave the preview as it is. May commit the tail first (after a
-    /// pause it has already been fully heard).
+    /// A short pause lets the last word settle, but keeps the preceding
+    /// audio. Decoding each isolated word as a new sentence loses context
+    /// ("to" becomes "Two.") and adds a period after every hesitation.
     public mutating func nextPass(levels: [LevelChunk], now: Double) -> Pass? {
-        let threshold = Self.speechThreshold(levels)
-        guard let lastSpeech = levels.last(where: { $0.end > committedEnd && $0.decibels >= threshold })
+        // Steady soft speech can be its own noise floor. Use the same
+        // absolute speech cutoff as the full recording in that case.
+        let threshold = min(Self.speechThreshold(levels), -40)
+        guard let speech = levels.last(where: { $0.end > windowStart && $0.decibels >= threshold })
         else { return nil }
-        let speechEnd = lastSpeech.end
-        let heardTo = min(now, speechEnd + Self.trailingAudio)
 
-        if transcribedThrough >= heardTo {
-            // All speech so far is reflected in the tail.
-            if now - speechEnd >= Self.pauseToCommit, !tail.isEmpty {
-                committed = Self.join(committed, tail)
-                tail = ""
-                committedEnd = transcribedThrough
+        let endpoint = speech.end + Self.trailingAudio
+        if transcribedThrough >= endpoint, !needsConfirmation {
+            if now >= speech.end + Self.pauseToReset {
+                if pending.isEmpty, let lastShown { text += lastShown.trailingPunctuation }
+                windowStart = transcribedThrough
+                lastShown = nil
+                shownCount = 0
+                pending = []
+                earlier = []
             }
             return nil
         }
-        guard now - transcribedThrough >= Self.minimumNewAudio || speechEnd + Self.trailingAudio <= now
-        else { return nil }
+        guard now - transcribedThrough >= Self.minimumNewAudio else { return nil }
 
-        if now - committedEnd > Self.maximumTail {
-            let split = Self.quietestPoint(
-                levels, from: committedEnd + Self.maximumTail / 2, to: now - 1)
-            if let split { return Pass(from: committedEnd, to: split, commits: true) }
+        // Skip long stretches of silence before the next phrase, leaving
+        // enough lead-in for the first quiet consonant.
+        if transcribedThrough == windowStart,
+            let first = levels.first(where: { $0.end > windowStart && $0.decibels >= threshold })
+        {
+            windowStart = max(windowStart, first.end - 0.6)
         }
-        return Pass(from: committedEnd, to: now, commits: false)
+        return Pass(from: windowStart, to: now, hearsSpeechEnd: now >= endpoint)
     }
 
-    /// Records what a pass heard. Results for a stale tail are ignored.
-    public mutating func received(_ heard: String, for pass: Pass) {
-        guard pass.from == committedEnd else { return }
-        let heard = heard.trimmingCharacters(in: .whitespacesAndNewlines)
-        if pass.commits {
-            committed = Self.join(committed, heard)
-            tail = ""
-            committedEnd = pass.to
-            transcribedThrough = pass.to
-        } else {
-            tail = heard
-            transcribedThrough = pass.to
+    /// The recognizer can change an early word on every pass. Compare only
+    /// words after the last one shown, so that disagreement cannot erase the
+    /// text or block the rest of the sentence. The final transcript on key
+    /// release gets to revise the whole thing.
+    public mutating func received(words: [HeardWord], for pass: Pass) {
+        guard pass.from == windowStart, pass.to > transcribedThrough else { return }
+        // Ignore completions timed inside the silence the decoder appends.
+        let words = words.filter { $0.start < pass.to - pass.from && !$0.text.isEmpty }
+        let offset = firstNewWord(in: words)
+        let fresh = words.dropFirst(offset)
+        let keys = fresh.map(\.key)
+        var agreement = zip(keys, pending).prefix(while: ==).count
+        // When one word alternates between two readings, accept the one
+        // heard twice in three passes if the following word agrees too.
+        // A single repeated guess at the edge is never enough.
+        if agreement == 0, keys.count > 1 {
+            let repeated = zip(keys, earlier).prefix(while: ==).count
+            if repeated >= 2 { agreement = repeated }
         }
+        // A decoder can complete the same half-spoken word twice. Wait for
+        // another word or real quiet, even when the model adds a period.
+        let complete = pass.hearsSpeechEnd ? fresh.count : max(0, fresh.count - 1)
+        let count = min(agreement, complete)
+        if count > 0 {
+            var addition = fresh.prefix(count).map(\.text).joined(separator: " ")
+            while let last = addition.last, Self.punctuation.contains(last) { addition.removeLast() }
+            let before = offset > 0 ? words[offset - 1] : nil
+            if let before, before.key == lastShown?.key {
+                text += before.trailingPunctuation + " " + addition
+            } else {
+                text = Self.join(text, addition)
+            }
+            shownCount = offset + count
+            var last = words[shownCount - 1]
+            last.start += pass.from
+            last.end += pass.from
+            lastShown = last
+        }
+        earlier = Array(pending.dropFirst(count))
+        pending = Array(keys.dropFirst(count))
+        // If the first pass after a pause introduced a new word, allow one
+        // more look. Never flush a single guess (or loop on room noise).
+        let firstQuietPass = pass.hearsSpeechEnd && !needsConfirmation
+        needsConfirmation = firstQuietPass && (!pending.isEmpty || words.isEmpty)
+        transcribedThrough = pass.to
+
+        // Roll the audio window, retaining context on both sides of the
+        // last shown word. Never split based on an unconfirmed guess.
+        if pass.to - pass.from > Self.maximumWindow {
+            if let lastShown, lastShown.end.isFinite {
+                windowStart = max(windowStart, lastShown.start - Self.contextDuration)
+            } else if lastShown == nil, words.isEmpty {
+                // Background noise should not grow a window indefinitely.
+                windowStart = pass.to - Self.contextDuration
+            }
+        }
+    }
+
+    /// Match the last visible word near its original time. Word endings
+    /// include the decoder's artificial silence, so only starts are reliable.
+    /// If it was reinterpreted, skip the same audio. Untimed results can
+    /// only be aligned by position.
+    private func firstNewWord(in words: [HeardWord]) -> Int {
+        guard let lastShown else { return 0 }
+        guard lastShown.end.isFinite, words.first?.end.isFinite == true else {
+            return min(shownCount, words.count)
+        }
+        let start = lastShown.start - windowStart
+        let key = lastShown.key
+        // Parakeet reports time in 80 ms frames. Allow a few frames of
+        // variation after rolling the window, preferring the closest match.
+        let frame = 0.08
+        func distance(_ index: Int) -> Double { abs(words[index].start - start) }
+        let matches = words.indices.filter { distance($0) <= 4 * frame && words[$0].key == key }
+        if let match = matches.min(by: { distance($0) < distance($1) }) {
+            return match + 1
+        }
+        return words.prefix { $0.start <= start + frame }.count
+    }
+
+    private static let punctuation = ".,;:!?"
+
+    /// Joins the transcript of a recording piece to the text before it,
+    /// letting the piece's pass decide the punctuation at the seam.
+    /// `heardBefore` is that pass's version of the last word before the cut
+    /// (it heard some audio before its piece); when it is the same word as
+    /// the end of `head`, its punctuation replaces the head's. That way one
+    /// pass decides both sides of the seam ("case, since" rather than one
+    /// pass's "case." meeting another's "since").
+    public static func joiningPiece(_ piece: String, after head: String, heardBefore: String?)
+        -> String
+    {
+        guard let heardBefore, !head.isEmpty, !piece.isEmpty else { return join(head, piece) }
+        let letters = { (word: Substring) in word.lowercased().filter { $0.isLetter || $0.isNumber } }
+        let trailing = { (word: Substring) in String(word.reversed().prefix { ".,;:!?".contains($0) }.reversed()) }
+        let lastSpace = head.lastIndex(where: \.isWhitespace).map { head.index(after: $0) }
+            ?? head.startIndex
+        let headWord = head[lastSpace...]
+        let contextWord = Substring(heardBefore)
+        guard !letters(headWord).isEmpty, letters(headWord) == letters(contextWord) else {
+            return join(head, piece)
+        }
+        let bare = headWord.dropLast(trailing(headWord).count)
+        let reconciled = String(head[..<lastSpace]) + bare + trailing(contextWord)
+        // The piece's own first word already has the case its pass chose.
+        return reconciled + " " + piece
     }
 
     /// Joins transcripts of consecutive stretches of audio (see `join`).
@@ -118,12 +222,13 @@ public struct PreviewStream: Sendable {
     }
 
     /// Where to cut a long recording for its final transcription so each
-    /// piece fits one model window (about 15 s): in the middle of the
+    /// piece, with the context heard on both sides of it, fits one model
+    /// window (about 15 s): in the middle of the
     /// longest pause within reach, so no word is ever split. A stretch with
     /// no pause is left whole for the model to handle. Empty for recordings
     /// that fit in one piece.
     public static func finalCuts(
-        levels: [LevelChunk], duration: Double, maxPiece: Double = 14
+        levels: [LevelChunk], duration: Double, maxPiece: Double = 9
     ) -> [Double] {
         let threshold = speechThreshold(levels)
         let minimumPause = 0.3
@@ -187,13 +292,6 @@ public struct PreviewStream: Sendable {
         let sorted = levels.map(\.decibels).sorted()
         let floor = sorted[sorted.count / 10]
         return min(max(floor + 12, -48), -30)
-    }
-
-    /// The end of the quietest chunk in a span, where a word break is most
-    /// likely.
-    static func quietestPoint(_ levels: [LevelChunk], from start: Double, to end: Double) -> Double? {
-        levels.filter { $0.end > start && $0.end <= end }
-            .min { $0.decibels < $1.decibels }?.end
     }
 
     /// RMS loudness of samples in dBFS.

@@ -356,7 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// The History submenu: last few dictations, each expandable to compare
-    /// what was heard with what was inserted, with copy actions for both.
+    /// what was heard with the final text, with copy actions for both.
     private func historyMenuItem() -> NSMenuItem {
         let records = HistoryStore.standard().load()
         let historyMenu = NSMenu()
@@ -370,7 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let detail = NSMenu()
 
             let copyInserted = NSMenuItem(
-                title: "Copy Inserted Text", action: #selector(copyHistoryText(_:)),
+                title: "Copy Final Text", action: #selector(copyHistoryText(_:)),
                 keyEquivalent: "")
             copyInserted.target = self
             copyInserted.representedObject = record.inserted
@@ -386,7 +386,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             detail.addItem(.separator())
             detail.addItem(disabledItem("Heard: \(truncated(record.raw, to: 60))"))
             if record.raw != record.inserted {
-                detail.addItem(disabledItem("Typed: \(truncated(record.inserted, to: 60))"))
+                detail.addItem(disabledItem("Final: \(truncated(record.inserted, to: 60))"))
             }
 
             entry.submenu = detail

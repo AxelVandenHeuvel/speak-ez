@@ -28,10 +28,33 @@ public enum AIOutputGuard {
     /// `vocabulary` is the user's enabled terms (canonical spellings).
     /// `allowCorrections` permits dropping what a spoken correction takes back.
     public static func accept(
-        input: String, output: String, vocabulary: [String], allowCorrections: Bool = false
+        input: String, output: String, vocabulary: [String], allowCorrections: Bool = false,
+        fragments: Set<String> = []
     ) -> String? {
+        if case .accepted(let text) = verdict(
+            input: input, output: output, vocabulary: vocabulary,
+            allowCorrections: allowCorrections, fragments: fragments)
+        {
+            return text
+        }
+        return nil
+    }
+
+    public enum Verdict: Equatable, Sendable {
+        case accepted(String)
+        /// Safe to log. Never include transcript text or vocabulary here.
+        case rejected(String)
+    }
+
+    /// `accept`, with the reason when it refuses. `fragments` are words of
+    /// the input that are no real word (see `fragmentCandidates(in:)`): a
+    /// stutter or false start ("I yos use"), which a cleanup may drop.
+    public static func verdict(
+        input: String, output: String, vocabulary: [String], allowCorrections: Bool = false,
+        fragments: Set<String> = []
+    ) -> Verdict {
         let candidate = unwrapQuotes(output.trimmingCharacters(in: .whitespacesAndNewlines))
-        guard !candidate.isEmpty else { return nil }
+        guard !candidate.isEmpty else { return .rejected("empty") }
 
         let correctable = allowCorrections ? SpokenCorrections.correctableSpans(in: input) : []
 
@@ -40,16 +63,20 @@ public enum AIOutputGuard {
         // should ship. Scratch that. Let's wait."), so then only the upper
         // bound applies; the word checks below still pin down what may go.
         let ratio = Double(candidate.count) / Double(max(input.count, 1))
-        guard ratio < 1.6, ratio > 0.3 || !correctable.isEmpty else { return nil }
+        guard ratio < 1.6, ratio > 0.3 || !correctable.isEmpty else {
+            return .rejected(String(format: "length ratio %.2f", ratio))
+        }
 
         // Dictation arrives as one block; a cleanup never needs to split it
         // into paragraphs. Extra line breaks are how echoed scaffolding and
         // added commentary show up.
-        guard lineBreakCount(candidate) <= lineBreakCount(input) else { return nil }
+        guard lineBreakCount(candidate) <= lineBreakCount(input) else {
+            return .rejected("added line breaks")
+        }
 
         // A leading "Label:" the speaker did not say is scaffolding.
         if let label = leadingLabel(candidate), leadingLabel(input) != label {
-            return nil
+            return .rejected("added label")
         }
 
         let inputWords = words(in: input)
@@ -64,7 +91,9 @@ public enum AIOutputGuard {
             let said = occurrences(of: termWords, in: inputWords)
             let takeBackable = correctable.reduce(0) { $0 + occurrences(of: termWords, in: $1) }
             let kept = occurrences(of: termWords, in: outputWords)
-            guard kept <= said, kept >= said - takeBackable else { return nil }
+            guard kept <= said, kept >= said - takeBackable else {
+                return .rejected("changed vocabulary count from \(said) to \(kept)")
+            }
         }
 
         // Grammar fixes add or drop a few small words ("a", "it", "and").
@@ -72,22 +101,34 @@ public enum AIOutputGuard {
         // threw away part of what was said.
         let tolerance = max(3, inputWords.count / 5)
         let dropped = missingWords(of: inputWords, from: outputWords)
-        let unexplainedDrops = missingCount(of: dropped, from: correctable.flatMap { $0 })
-        guard missingCount(of: outputWords, from: inputWords) <= tolerance,
-            unexplainedDrops <= tolerance
-        else { return nil }
+        let unexplainedDrops = missingWords(of: dropped, from: correctable.flatMap { $0 })
+        let added = missingWords(of: outputWords, from: inputWords)
+        guard added.count <= tolerance else {
+            return .rejected("added \(added.count) words")
+        }
+        guard unexplainedDrops.count <= tolerance else {
+            return .rejected("dropped \(unexplainedDrops.count) words")
+        }
+        // A single invented negation can reverse the speaker's intent.
+        if added.contains(where: { ["no", "not", "never", "cannot"].contains($0)
+            || $0.hasSuffix("n't") || $0.hasSuffix("n’t") })
+        {
+            return .rejected("added negation")
+        }
 
         // Even a few drops must be the kind a cleanup makes: small grammar
         // words, fillers, or a repeat ("the the") whose word survives.
         // Anything else ("instead", "not", a name) was part of what the
         // speaker meant.
-        let takeBackable = correctable.flatMap { $0 }
-        let meaningfulDrops = missingWords(of: dropped, from: takeBackable).filter { word in
+        let meaningfulDrops = unexplainedDrops.filter { word in
             !cleanupDroppable.contains(word) && !outputWords.contains(word)
+                && !fragments.contains(word)
         }
-        guard meaningfulDrops.isEmpty else { return nil }
+        guard meaningfulDrops.isEmpty else {
+            return .rejected("dropped \(meaningfulDrops.count) meaningful words")
+        }
 
-        return candidate
+        return .accepted(candidate)
     }
 
     /// Words a cleanup may drop without changing what was meant: fillers,
@@ -105,6 +146,21 @@ public enum AIOutputGuard {
         "have", "has", "had", "will", "would", "to", "of", "for", "in", "on",
         "at", "with", "as", "there",
     ]
+
+    /// Words of `text` that could be stutter fragments, if a dictionary
+    /// does not know them: short, written lowercase (the speech model
+    /// capitalizes acronyms like "PCB"), and without digits ("GK61").
+    /// Returned lowercased; the caller keeps those no dictionary knows.
+    public static func fragmentCandidates(in text: String) -> Set<String> {
+        var result: Set<String> = []
+        for token in Tokenizer.tokenize(text) {
+            guard case .word(let word) = token, (1...4).contains(word.count),
+                word.allSatisfy({ $0.isLetter && $0.isLowercase })
+            else { continue }
+            result.insert(word)
+        }
+        return result
+    }
 
     // MARK: - Helpers
 
@@ -142,12 +198,6 @@ public enum AIOutputGuard {
             if case .word(let word) = token { return word.lowercased() }
             return nil
         }
-    }
-
-    /// How many words of `words` (counted with multiplicity) have no
-    /// counterpart in `reference`.
-    private static func missingCount(of words: [String], from reference: [String]) -> Int {
-        missingWords(of: words, from: reference).count
     }
 
     /// The words of `words` (with multiplicity) that have no counterpart in

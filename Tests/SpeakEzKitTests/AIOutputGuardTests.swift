@@ -63,6 +63,28 @@ import Testing
         #expect(accept("Send the draft to Maria tomorrow.", "Send the draft tomorrow.") == nil)
     }
 
+    @Test func rejectsAddingANegation() {
+        #expect(accept("Please send the email.", "Please do not send the email.") == nil)
+        #expect(accept("We should ship it.", "We shouldn't ship it.") == nil)
+        #expect(accept("We can go.", "We can never go.") == nil)
+    }
+
+    @Test func diagnosticReasonsOmitDictatedWordsAndVocabulary() {
+        for (input, output, terms) in [
+            ("Call Fitzroy now.", "Call now.", []),
+            ("Call Fitzroy now.", "Call now.", ["Fitzroy"]),
+            ("Call now.", "Fitzroy: Call now.", []),
+        ] {
+            guard case .rejected(let reason) = AIOutputGuard.verdict(
+                input: input, output: output, vocabulary: terms)
+            else {
+                Issue.record("Unexpected acceptance")
+                continue
+            }
+            #expect(!reason.lowercased().contains("fitzroy"))
+        }
+    }
+
     // MARK: - Accepted
 
     @Test func acceptsDroppingFillersRepeatsAndSmallWords() {
@@ -155,5 +177,19 @@ import Testing
     @Test func vocabularyOnlyRestoresSpellingWithoutOtherEdits() {
         let refiner = RulesRefiner.vocabularyOnly([VocabTerm(text: "tmux", aliases: ["tea mux"])])
         #expect(refiner.refineSync("um, open Tmux or tea mux") == "um, open tmux or tmux")
+    }
+
+    @Test func aStutterFragmentMayBeDropped() {
+        let input = "Showing that I yos use these tools."
+        let output = "Showing that I use these tools."
+        #expect(AIOutputGuard.accept(input: input, output: output, vocabulary: []) == nil)
+        #expect(AIOutputGuard.accept(
+            input: input, output: output, vocabulary: [], fragments: ["yos"]) == output)
+    }
+
+    @Test func onlyShortLowercaseWordsAreFragmentCandidates() {
+        let candidates = AIOutputGuard.fragmentCandidates(
+            in: "I yos use the PCB on my GK61 keyboard, wh what")
+        #expect(candidates == ["yos", "use", "the", "on", "my", "wh", "what"])
     }
 }

@@ -18,6 +18,8 @@ final class HotkeyMonitor {
     var onTriggerUp: ((_ heldFor: TimeInterval) -> Void)?
     var onEscape: (() -> Void)?
     var onOtherKeyDuringHold: (() -> Void)?
+    /// A click or non-trigger key can change the caret or the text.
+    var onEditingInput: (() -> Void)?
 
     /// While set, the next key press is reported here instead of being
     /// interpreted (nil means the user cancelled with Esc), and normal
@@ -44,6 +46,9 @@ final class HotkeyMonitor {
             (1 << CGEventType.flagsChanged.rawValue)
             | (1 << CGEventType.keyDown.rawValue)
             | (1 << CGEventType.keyUp.rawValue)
+            | (1 << CGEventType.leftMouseDown.rawValue)
+            | (1 << CGEventType.rightMouseDown.rawValue)
+            | (1 << CGEventType.otherMouseDown.rawValue)
 
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
         guard
@@ -101,6 +106,7 @@ final class HotkeyMonitor {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             // macOS disables taps that stall; re-enable ours.
+            onEditingInput?()
             if let tap = eventTap {
                 CGEvent.tapEnable(tap: tap, enable: true)
             }
@@ -109,7 +115,7 @@ final class HotkeyMonitor {
             break
         }
 
-        // Our own live-typing keystrokes are not the user's.
+        // Ignore both live typing and the final paste.
         if event.getIntegerValueField(.eventSourceUserData) == LiveTyper.eventMarker {
             return
         }
@@ -122,6 +128,9 @@ final class HotkeyMonitor {
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
 
         switch type {
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            onEditingInput?()
+
         case .flagsChanged:
             guard trigger.kind == .modifier, keyCode == trigger.keyCode else { return }
             reportTrigger(pressed: trigger.isPressed(in: event.flags))
@@ -140,7 +149,10 @@ final class HotkeyMonitor {
             }
             if keyCode == Self.escapeKeyCode {
                 onEscape?()
-            } else if triggerDownSince != nil {
+                return
+            }
+            onEditingInput?()
+            if triggerDownSince != nil {
                 // The user is typing a shortcut with the trigger key held
                 // (for example option-arrow). Treat the hold as accidental.
                 triggerDownSince = nil

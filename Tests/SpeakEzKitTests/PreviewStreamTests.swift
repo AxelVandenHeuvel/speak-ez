@@ -19,115 +19,129 @@ import Testing
         #expect(stream.text.isEmpty)
     }
 
-    @Test func speechIsTranscribedFromTheLastCommit() throws {
+    private func pass(_ time: Double, quiet: Bool = false, start: Double = 0) -> PreviewStream.Pass {
+        PreviewStream.Pass(from: start, to: time, hearsSpeechEnd: quiet)
+    }
+
+    private func words(_ text: String) -> [PreviewStream.HeardWord] {
+        text.split(separator: " ").map { .init(text: String($0), start: 0, end: .infinity) }
+    }
+
+    private func next(_ stream: inout PreviewStream, at time: Double, speech: [ClosedRange<Double>])
+        throws -> PreviewStream.Pass
+    {
+        let planned = stream.nextPass(levels: levels(until: time, speech: speech), now: time)
+        return try #require(planned)
+    }
+
+    @Test func softSpeechThroughoutIsNotMistakenForTheNoiseFloor() {
+        let levels = (1...10).map { PreviewStream.LevelChunk(end: Double($0) / 10, decibels: -38) }
         var stream = PreviewStream()
-        let passPlanned = stream.nextPass(levels: levels(until: 1, speech: [0.2...1]), now: 1)
-        let pass = try #require(passPlanned)
-        #expect(pass == PreviewStream.Pass(from: 0, to: 1, commits: false))
-        stream.received("Hello there", for: pass)
+        #expect(stream.nextPass(levels: levels, now: 1) == pass(1))
+    }
+
+    @Test func passesAreSpacedOutAndStaleResultsCannotConfirmAGuess() throws {
+        var stream = PreviewStream()
+        let speech = [0.2...10.0]
+        let first = try next(&stream, at: 1, speech: speech)
+        #expect(first == pass(1))
+        stream.received(words: words("Hello there"), for: first)
+        stream.received(words: words("Hello there"), for: first)
+        #expect(stream.text.isEmpty)
+        #expect(stream.nextPass(levels: levels(until: 1.2, speech: speech), now: 1.2) == nil)
+        let second = try next(&stream, at: 1.4, speech: speech)
+        stream.received(words: words("Hello there friend"), for: second)
+        stream.received(words: words("Something else"), for: first)
         #expect(stream.text == "Hello there")
     }
 
-    @Test func textStaysPutDuringSilence() throws {
+    @Test func aPauseConfirmsTheLastWordAndThenStopsTranscribing() throws {
         var stream = PreviewStream()
         let speech = [0.2...1.5]
-        let passPlanned = stream.nextPass(levels: levels(until: 2, speech: speech), now: 2)
-        let pass = try #require(passPlanned)
-        stream.received("Hello there.", for: pass)
-        // Holding the key in silence: no more passes, the text never changes.
-        for now in stride(from: 2.15, through: 20, by: 0.15) {
+        let early = try next(&stream, at: 1.2, speech: speech)
+        stream.received(words: words("Hello"), for: early)
+        let first = try next(&stream, at: 1.9, speech: speech)
+        #expect(first.hearsSpeechEnd)
+        stream.received(words: words("Hello there."), for: first)
+        #expect(stream.text == "Hello")
+        let second = try next(&stream, at: 2.2, speech: speech)
+        stream.received(words: words("Hello there."), for: second)
+        #expect(stream.text == "Hello there")
+        for now in stride(from: 2.4, through: 20, by: 0.2) {
             #expect(stream.nextPass(levels: levels(until: now, speech: speech), now: now) == nil)
-            #expect(stream.text == "Hello there.")
         }
-        #expect(stream.committed == "Hello there.")
+        #expect(stream.text == "Hello there.")
     }
 
-    @Test func aPauseCommitsSoLaterSpeechOnlyRetranscribesTheTail() throws {
+    @Test func aShortPauseKeepsContextForSlowSpeech() throws {
         var stream = PreviewStream()
-        var speech = [0.2...1.5]
-        let firstPlanned = stream.nextPass(levels: levels(until: 2, speech: speech), now: 2)
-        let first = try #require(firstPlanned)
-        stream.received("Hello there", for: first)
-        #expect(stream.nextPass(levels: levels(until: 2.3, speech: speech), now: 2.3) == nil)
-        #expect(stream.committed == "Hello there")
+        let speech = [0.1...0.5, 1.5...1.9, 3.2...3.6, 4.6...5.0]
+        for (time, heard, shown) in [
+            (0.4, "Please.", ""), (0.8, "Please.", "Please"),
+            (1.6, "Please say.", "Please"), (2.0, "Please send.", "Please"),
+            (2.3, "Please send.", "Please send"),
+            (3.4, "Please send the", "Please send"),
+            (3.9, "Please send the", "Please send the"),
+            (4.8, "Please send the new", "Please send the"),
+            (5.4, "Please send the new", "Please send the new"),
+        ] {
+            let planned = try next(&stream, at: time, speech: speech)
+            #expect(planned.from == 0)
+            stream.received(words: words(heard), for: planned)
+            #expect(stream.text == shown)
+        }
+    }
 
-        speech.append(3...4)
-        let secondPlanned = stream.nextPass(levels: levels(until: 4, speech: speech), now: 4)
-        let second = try #require(secondPlanned)
-        #expect(second.from == stream.committedEnd)
-        #expect(second.from >= 1.8 && second.from < 3)
-        stream.received("And then we ship", for: second)
-        // Continues the unfinished sentence: no fresh capital.
+    @Test func longSilencesSkipQuietAudioAndNeverCommitARawGuess() throws {
+        var stream = PreviewStream()
+        let speech = [0.2...1.5, 40.1...41.0]
+        stream.received(words: words("Hello there"), for: pass(1))
+        stream.received(words: words("Hello there friend"), for: pass(1.4))
+        let first = try next(&stream, at: 1.9, speech: speech)
+        stream.received(words: words("Hello the wrong."), for: first)
+        let again = try next(&stream, at: 2.2, speech: speech)
+        stream.received(words: [], for: again)
+        #expect(stream.nextPass(levels: levels(until: 39, speech: speech), now: 39) == nil)
+        #expect(stream.text == "Hello there")
+        let resumed = try next(&stream, at: 40.6, speech: speech)
+        #expect(resumed.from > 39 && resumed.from < 40.1)
+        stream.received(words: words("And then we ship"), for: resumed)
+        stream.received(words: words("Stale result"), for: again)
+        let last = try next(&stream, at: 41.4, speech: speech)
+        stream.received(words: words("And then we ship"), for: last)
         #expect(stream.text == "Hello there and then we ship")
     }
 
     @Test func aFinishedSentenceKeepsTheNextCapital() throws {
         var stream = PreviewStream()
-        var speech = [0.2...1.5]
-        let firstPlanned = stream.nextPass(levels: levels(until: 2, speech: speech), now: 2)
-        let first = try #require(firstPlanned)
-        stream.received("Hello there.", for: first)
-        _ = stream.nextPass(levels: levels(until: 2.3, speech: speech), now: 2.3)
-        speech.append(3...4)
-        let secondPlanned = stream.nextPass(levels: levels(until: 4, speech: speech), now: 4)
-        let second = try #require(secondPlanned)
-        stream.received("Then we ship", for: second)
+        let speech = [0.2...1.5, 5...6]
+        stream.received(words: words("Hello there"), for: pass(1))
+        stream.received(words: words("Hello there."), for: pass(2, quiet: true))
+        _ = stream.nextPass(levels: levels(until: 4, speech: speech), now: 4)
+        let second = try next(&stream, at: 5.7, speech: speech)
+        stream.received(words: words("Then we ship"), for: second)
+        let last = try next(&stream, at: 6.4, speech: speech)
+        stream.received(words: words("Then we ship"), for: last)
         #expect(stream.text == "Hello there. Then we ship")
     }
 
-    @Test func theEndOfSpeechIsAlwaysHeardBeforeCommitting() throws {
+    @Test func longSpeechRetainsContextAndDoesNotRepeatOverlappingWords() throws {
         var stream = PreviewStream()
-        let speech = [0.2...1.5]
-        // A pass that ran while still talking...
-        let earlyPlanned = stream.nextPass(levels: levels(until: 1.2, speech: speech), now: 1.2)
-        let early = try #require(earlyPlanned)
-        stream.received("Hello", for: early)
-        // ...is followed by one that hears the last word, not by a commit.
-        let lastPlanned = stream.nextPass(levels: levels(until: 2.5, speech: speech), now: 2.5)
-        let last = try #require(lastPlanned)
-        #expect(last.to == 2.5)
-        stream.received("Hello there", for: last)
-        _ = stream.nextPass(levels: levels(until: 2.7, speech: speech), now: 2.7)
-        #expect(stream.committed == "Hello there")
-    }
-
-    @Test func passesAreSpacedOut() throws {
-        var stream = PreviewStream()
-        let speech = [0.2...10.0]
-        let passPlanned = stream.nextPass(levels: levels(until: 1, speech: speech), now: 1)
-        let pass = try #require(passPlanned)
-        stream.received("one", for: pass)
-        #expect(stream.nextPass(levels: levels(until: 1.2, speech: speech), now: 1.2) == nil)
-        #expect(stream.nextPass(levels: levels(until: 1.4, speech: speech), now: 1.4) != nil)
-    }
-
-    @Test func longSpeechWithoutPausesCommitsAtItsQuietestPoint() throws {
-        var stream = PreviewStream()
-        // Talking nonstop for 14 s with one softer moment at 8 s.
-        var chunks = levels(until: 14, speech: [0.1...14])
-        let soft = try #require(chunks.firstIndex { abs($0.end - 8) < 0.01 })
-        chunks[soft].decibels = -35
-        let passPlanned = stream.nextPass(levels: chunks, now: 14)
-        let pass = try #require(passPlanned)
-        #expect(pass.commits)
-        #expect(abs(pass.to - 8) < 0.01)
-        stream.received("A long first part", for: pass)
-        #expect(stream.committed == "A long first part")
-        let nextPlanned = stream.nextPass(levels: chunks, now: 14)
-        let next = try #require(nextPlanned)
-        #expect(next == PreviewStream.Pass(from: pass.to, to: 14, commits: false))
-    }
-
-    @Test func staleResultsAreIgnored() throws {
-        var stream = PreviewStream()
-        let speech = [0.2...1.5]
-        let passPlanned = stream.nextPass(levels: levels(until: 2, speech: speech), now: 2)
-        let pass = try #require(passPlanned)
-        stream.received("Hello there", for: pass)
-        _ = stream.nextPass(levels: levels(until: 2.3, speech: speech), now: 2.3)
-        // A result for the pre-commit tail arrives late.
-        stream.received("Something else", for: pass)
-        #expect(stream.text == "Hello there")
+        let speech = [0.1...60.0]
+        for i in 1...120 {
+            let now = Double(i) / 2
+            let planned = try next(&stream, at: now, speech: speech)
+            #expect(now - planned.from <= PreviewStream.maximumWindow + 0.5)
+            var heard: [PreviewStream.HeardWord] = []
+            if planned.from > 0 { heard.append(.init(text: "fragment", start: 0, end: 0.1)) }
+            for j in 0..<i {
+                let start = Double(j) * 0.5 - planned.from
+                if start < 0 { continue }
+                heard.append(.init(text: "w\(j)", start: start, end: start + 0.4))
+            }
+            stream.received(words: heard, for: planned)
+            #expect(stream.text == (0..<(i - 1)).map { "w\($0)" }.joined(separator: " "))
+        }
     }
 
     @Test func speechThresholdAdaptsToTheRoom() {
@@ -162,7 +176,8 @@ import Testing
         // Speech with a short pause at 5 s and a long one at 9-10 s, then
         // more speech to 20 s.
         let speech = [0.1...4.9, 5.3...8.9, 10.1...20.0]
-        let cuts = PreviewStream.finalCuts(levels: levels(until: 20, speech: speech), duration: 20)
+        let cuts = PreviewStream.finalCuts(
+            levels: levels(until: 20, speech: speech), duration: 20, maxPiece: 14)
         #expect(cuts.count == 1)
         let cut = try #require(cuts.first)
         #expect(cut > 9 && cut < 10.1)
@@ -179,7 +194,7 @@ import Testing
         let cuts = PreviewStream.finalCuts(levels: levels(until: 180, speech: speech), duration: 180)
         let bounds = [0] + cuts + [180]
         for (from, to) in zip(bounds, bounds.dropFirst()) {
-            #expect(to - from <= 14.01)
+            #expect(to - from <= 9.01)
         }
         // Every cut is inside a pause, never in speech.
         for cut in cuts {
@@ -190,5 +205,113 @@ import Testing
     @Test func nonstopSpeechIsNeverCutMidWord() {
         let cuts = PreviewStream.finalCuts(levels: levels(until: 30, speech: [0.1...30]), duration: 30)
         #expect(cuts.isEmpty)
+    }
+
+    // MARK: - Stable words
+
+    @Test func halfHeardWordsAreNeverShown() {
+        var stream = PreviewStream()
+        var history: [String] = []
+        for (i, heard) in [
+            "Hey T.", "Hey team.", "Hey team, quicker.", "Hey team, quick update on",
+            "Hey team, quick update on the law.", "Hey team, quick update on the law.",
+            "Hey team, quick update on the launch.",
+        ].enumerated() {
+            stream.received(words: words(heard), for: pass(Double(i + 1)))
+            history.append(stream.text)
+        }
+        #expect(history == [
+            "", "Hey", "Hey team", "Hey team", "Hey team, quick update on",
+            "Hey team, quick update on the", "Hey team, quick update on the",
+        ])
+    }
+
+    @Test func aPauseCannotRewriteOrTruncateWhatWasShown() {
+        var stream = PreviewStream()
+        stream.received(words: words("The new build is ready"), for: pass(1))
+        stream.received(words: words("The new build is ready now"), for: pass(2))
+        for (index, heard) in ["The new building.", "", "A different guess."].enumerated() {
+            stream.received(words: words(heard), for: pass(Double(index + 3), quiet: true))
+            #expect(stream.text == "The new build is ready")
+        }
+    }
+
+    @Test func disagreementAboutShownWordsDoesNotBlockConfirmedNewOnes() {
+        var stream = PreviewStream()
+        for (index, heard) in [
+            "a bit of Critics", "a bit of Critics 205", "a bit of Critt's 205 grade",
+            "a bit of Crittx 205 grade zero", "a bit of Critt's 205 grade zero into",
+            "a bit of Critics 205 grade Zero into the",
+        ].enumerated() {
+            stream.received(words: words(heard), for: pass(Double(index + 1)))
+        }
+        #expect(stream.text == "a bit of Critics 205 grade zero into")
+    }
+
+    @Test func anAlternatingNewWordDoesNotBlockTheRestOfTheSentence() {
+        var stream = PreviewStream()
+        for (i, heard) in [
+            "Send the new", "Send a new report", "Send the new report to",
+            "Send a new report to me", "Send the new report to me now",
+        ].enumerated() {
+            stream.received(words: words(heard), for: pass(Double(i + 1)))
+        }
+        #expect(stream.text == "Send the new report to me")
+    }
+
+    @Test func anIsolatedGuessDuringSilenceIsNeverTyped() throws {
+        var stream = PreviewStream()
+        let speech = [0.1...0.5]
+        let first = try next(&stream, at: 0.9, speech: speech)
+        stream.received(words: words("Yeah."), for: first)
+        #expect(stream.text.isEmpty)
+        let second = try next(&stream, at: 1.2, speech: speech)
+        stream.received(words: [], for: second)
+        #expect(stream.nextPass(levels: levels(until: 5, speech: speech), now: 5) == nil)
+        #expect(stream.text.isEmpty)
+    }
+
+    @Test func anEarlierInsertionDoesNotShiftTheVisibleBoundary() {
+        var stream = PreviewStream()
+        let first = PreviewStream.HeardWord(text: "Report", start: 0, end: 0.4)
+        let to = PreviewStream.HeardWord(text: "to", start: 0.5, end: 0.7)
+        let me = PreviewStream.HeardWord(text: "me", start: 0.8, end: 1.0)
+        let extra = PreviewStream.HeardWord(text: "it", start: 0.3, end: 0.4)
+        stream.received(words: [first, to], for: pass(0.75))
+        stream.received(words: [first, to, me], for: pass(1.1))
+        stream.received(words: [first, extra, to, me], for: pass(1.5, quiet: true))
+        #expect(stream.text == "Report to me")
+    }
+
+    @Test func punctuationWaitsUntilTheNextWordAndNeverFlipsAfterward() {
+        var stream = PreviewStream()
+        stream.received(words: words("Quick update on the launch."), for: pass(1))
+        stream.received(words: words("Quick update on the launch. The"), for: pass(2))
+        #expect(stream.text == "Quick update on the launch")
+        stream.received(words: words("Quick update on the launch. The new"), for: pass(3))
+        #expect(stream.text == "Quick update on the launch. The")
+        stream.received(words: words("Quick update on the launch, the new build"), for: pass(4))
+        #expect(stream.text == "Quick update on the launch. The new")
+    }
+
+    // MARK: - Seams between final pieces
+
+    @Test func theLaterPassDecidesSeamPunctuation() {
+        // One pass ended its piece "case." while the next, which heard that
+        // word too, wrote "case, since": the next pass decides both sides.
+        #expect(PreviewStream.joiningPiece(
+            "since it's tray mounted.", after: "Separate it from the case.", heardBefore: "case,")
+            == "Separate it from the case, since it's tray mounted.")
+        #expect(PreviewStream.joiningPiece(
+            "Then I lube it.", after: "Tape the PCB", heardBefore: "PCB.")
+            == "Tape the PCB. Then I lube it.")
+    }
+
+    @Test func aDifferentWordBeforeTheCutChangesNothing() {
+        // The passes heard the last word differently: keep the plain join.
+        #expect(PreviewStream.joiningPiece(
+            "that I want", after: "the keyboard mods.", heardBefore: "nods,")
+            == "the keyboard mods. that I want")
+        #expect(PreviewStream.joiningPiece("Hello.", after: "", heardBefore: "x") == "Hello.")
     }
 }

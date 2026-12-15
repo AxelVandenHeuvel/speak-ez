@@ -3,6 +3,8 @@ import Carbon.HIToolbox
 
 enum InsertionOutcome: Equatable {
     case inserted
+    /// A preview or correction may already be in the field. Do not paste again.
+    case unconfirmed
     /// A password field (secure input) has focus; we refuse to type into it.
     case blockedBySecureInput
 }
@@ -70,11 +72,13 @@ final class TextInserter {
         source.setLocalEventsFilterDuringSuppressionState(
             [.permitLocalKeyboardEvents], state: .eventSuppressionStateSuppressionInterval)
 
-        let keyDown = CGEvent(keyboardEventSource: source, virtualKey: Self.vKeyCode, keyDown: true)
-        keyDown?.flags = .maskCommand
-        let keyUp = CGEvent(keyboardEventSource: source, virtualKey: Self.vKeyCode, keyDown: false)
-        keyUp?.flags = .maskCommand
-        keyDown?.post(tap: .cghidEventTap)
-        keyUp?.post(tap: .cghidEventTap)
+        for down in [true, false] {
+            guard let event = CGEvent(
+                keyboardEventSource: source, virtualKey: Self.vKeyCode, keyDown: down)
+            else { continue }
+            event.flags = .maskCommand
+            event.setIntegerValueField(.eventSourceUserData, value: LiveTyper.eventMarker)
+            event.post(tap: .cghidEventTap)
+        }
     }
 }

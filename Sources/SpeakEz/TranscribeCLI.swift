@@ -92,7 +92,7 @@ enum TranscribeCLI {
                 var passes = 0
                 let started = Date()
                 while true {
-                    try await Task.sleep(for: .milliseconds(150))
+                    try await Task.sleep(for: .milliseconds(100))
                     let now = min(Date().timeIntervalSince(started), Double(audio.count) / 16_000)
                     let heardLevels = levels.filter { $0.end <= now }
                     // The capsule's bars follow the audio, as for a microphone.
@@ -106,35 +106,34 @@ enum TranscribeCLI {
                             sampleRate: 16_000)
                         let passStart = Date()
                         if let heard = await service.preview([segment]) {
-                            stream.received(heard, for: pass)
+                            stream.received(words: heard, for: pass)
                         }
                         passes += 1
-                        print(String(format: "%.2fs pass %d %.1f-%.1fs%@ (%.0f ms)",
-                            now, passes, pass.from, pass.to, pass.commits ? " commit" : "",
+                        print(String(format: "%.2fs pass %d %.1f-%.1fs (%.0f ms)",
+                            now, passes, pass.from, pass.to,
                             Date().timeIntervalSince(passStart) * 1000))
                     }
                     let text = LivePreview.previewText(heard: stream.text, rules: rules)
                     if text != shown {
-                        shown = text
-                        do {
-                            // Re-press the held key so every edit happens while
-                            // the system sees it down.
-                            if let heldKey {
-                                heldKey.post(down: false)
-                                try await Task.sleep(for: .milliseconds(30))
-                                heldKey.post(down: true)
-                                try await Task.sleep(for: .milliseconds(60))
-                                let held = CGEventSource.flagsState(.combinedSessionState)
-                                    .contains(heldKey.flag)
-                                print("  edit with \(heldKey.rawValue) held: \(held)")
-                            }
-                            typer.update(to: text, applyCorrections: true)
+                        // Re-press the held key so every edit happens while
+                        // the system sees it down.
+                        if let heldKey {
+                            heldKey.post(down: false)
+                            try await Task.sleep(for: .milliseconds(30))
+                            heldKey.post(down: true)
+                            try await Task.sleep(for: .milliseconds(60))
+                            let held = CGEventSource.flagsState(.combinedSessionState)
+                                .contains(heldKey.flag)
+                            print("  edit with \(heldKey.rawValue) held: \(held)")
                         }
-                        print(String(format: "%.2fs shown: %@", now, text))
+                        if await typer.update(to: text, applyCorrections: true) {
+                            shown = text
+                            print(String(format: "%.2fs shown: %@", now, text))
+                        }
                     }
                     if now >= Double(audio.count) / 16_000 { break }
                 }
-                print("PASSES: \(passes), committed: \(stream.committed)")
+                print("PASSES: \(passes)")
 
                 // Finish like a real dictation: the full recording, cleaned
                 // up, replaces the live text.
@@ -159,15 +158,11 @@ enum TranscribeCLI {
                     }
                 }
                 let revisedAt = Date()
-                let revised = await typer.finish(
+                let outcome = await typer.finish(
                     keptContext: placed.keptContext, final: placed.dictated)
-                if !revised {
-                    _ = TextInserter().insert(
-                        LiveTyping.joining(placed.dictated, after: placed.keptContext))
-                }
                 overlay.hide()
                 print("FINAL: \(placed.dictated)")
-                print(String(format: "REVISED IN PLACE: %@ (%.0f ms)", revised ? "yes" : "no, pasted",
+                print(String(format: "DELIVERY: %@ (%.0f ms)", String(describing: outcome),
                     Date().timeIntervalSince(revisedAt) * 1000))
                 if let heldKey {
                     let flags = CGEventSource.flagsState(.combinedSessionState)
@@ -236,9 +231,15 @@ enum TranscribeCLI {
                 exit(1)
             }
             let start = Date()
-            let terms = VocabularyStore.standard().loadVocabulary().filter(\.enabled).map(\.text)
+            let store = VocabularyStore.standard()
+            let vocabulary = store.loadVocabulary()
+            let terms = vocabulary.filter(\.enabled).map(\.text)
+            // As the app does: the rules cleanup first, then the AI.
+            let ruleRefined = RulesRefiner(lexicon: store.loadFillers(), vocabulary: vocabulary)
+                .refineSync(text)
+            print("RULES: \(ruleRefined)")
             if let polished = await AIRefiner.refine(
-                text, vocabulary: terms, applyCorrections: true)
+                ruleRefined, vocabulary: terms, applyCorrections: true)
             {
                 print("REFINED: \(polished)")
                 FileHandle.standardError.write(

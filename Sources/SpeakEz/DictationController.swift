@@ -12,7 +12,6 @@ final class DictationController {
     private let hotkey = HotkeyMonitor()
     private let recorder = AudioRecorder()
     private let overlay = RecordingOverlayPanel()
-    private let inserter = TextInserter()
     private let liveTyper = LiveTyper()
     private(set) var transcription: TranscriptionService!
 
@@ -74,6 +73,9 @@ final class DictationController {
             self.handle(.maxDurationReached)
         }
 
+        hotkey.onEditingInput = { [weak self] in
+            self?.liveTyper.editingInputReceived()
+        }
         hotkey.onTriggerDown = { [weak self] in
             guard let self else { return }
             let elapsed =
@@ -93,7 +95,11 @@ final class DictationController {
             }
         }
         hotkey.onEscape = { [weak self] in
-            guard let self, machine.state != .idle else { return }
+            guard let self else { return }
+            guard machine.state != .idle else {
+                liveTyper.editingInputReceived()
+                return
+            }
             self.handle(.escapePressed)
         }
         hotkey.onOtherKeyDuringHold = { [weak self] in
@@ -274,6 +280,7 @@ final class DictationController {
                     ruleRefined, vocabulary: terms,
                     applyCorrections: settings.refinementOptions.applySpokenCorrections)
                 {
+                    guard !Task.isCancelled, machine.state == .processing else { return }
                     // The model never sees the vocabulary, so re-apply it to
                     // restore canonical spellings the model may have altered.
                     pendingTranscript =
@@ -347,29 +354,26 @@ final class DictationController {
         pendingTranscript = ""
         pipelineTask = Task { [weak self] in
             guard let self else { return }
-            // Live-typed text (or earlier text a spoken correction reaches
-            // into) is revised in place into the final text. Otherwise the
-            // final text is pasted, spaced after what is already there.
-            var outcome = InsertionOutcome.inserted
-            let revised =
-                self.liveTyper.isActive
-                && (self.liveTyper.hasEdited || keptContext != self.liveTyper.context)
-                ? await self.liveTyper.finish(keptContext: keptContext, final: text) : false
-            if !revised {
-                let spaced = LiveTyping.joining(text, after: keptContext)
-                if !spaced.isEmpty { outcome = self.inserter.insert(spaced) }
-            }
+            // A detached field may already contain the preview. Always let
+            // the same session decide whether any insertion is still safe.
+            let outcome = await self.liveTyper.finish(keptContext: keptContext, final: text)
             self.overlay.hide()
             switch outcome {
-            case .inserted:
-                try? self.history.append(
-                    DictationRecord(raw: self.pendingRawTranscript, inserted: text, date: Date()))
-                self.handle(.insertionFinished)
+            case .inserted, .unconfirmed:
+                do {
+                    try self.history.append(
+                        DictationRecord(raw: self.pendingRawTranscript, inserted: text, date: Date()))
+                    if outcome == .unconfirmed {
+                        self.overlay.show(.prompt("Final text saved in History"))
+                        self.hideOverlaySoon()
+                    }
+                } catch {
+                    if outcome == .unconfirmed { self.flashError("Couldn’t save the final text") }
+                }
             case .blockedBySecureInput:
-                self.machine.handle(.insertionFinished)
-                self.onStateChange?(self.machine.state)
                 self.flashError("Can't dictate into a password field")
             }
+            self.handle(.insertionFinished)
         }
     }
 
@@ -394,9 +398,9 @@ final class DictationController {
 
         previewTask = Task { [weak self] in
             var stream = PreviewStream()
-            var shown = ""
+            var applied = ""
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(150))
+                try? await Task.sleep(for: .milliseconds(100))
                 guard let self, !Task.isCancelled, self.machine.state == .recording,
                     self.liveTyper.isActive
                 else { return }
@@ -407,13 +411,15 @@ final class DictationController {
                     guard let heard = await self.transcription.preview(audio),
                         !Task.isCancelled, self.machine.state == .recording
                     else { continue }
-                    stream.received(heard, for: pass)
+                    stream.received(words: heard, for: pass)
                 }
-                // Edit only when the words change, so the text stays put.
+                // A busy editor may skip a change. Retry the latest text even
+                // during a pause, without resending anything already typed.
+                guard stream.text != applied else { continue }
                 let text = LivePreview.previewText(heard: stream.text, rules: rules)
-                guard text != shown else { continue }
-                shown = text
-                self.liveTyper.update(to: text, applyCorrections: corrections)
+                if await self.liveTyper.update(to: text, applyCorrections: corrections) {
+                    applied = stream.text
+                }
             }
         }
     }
