@@ -10,7 +10,9 @@ import Foundation
 /// - appending vocabulary terms the speaker never said ("... do that? tmux"),
 /// - answering or expanding on the dictated text instead of cleaning it,
 /// - dropping whole sentences (a dictated question it decided to "handle"),
-/// - mangling the user's vocabulary ("herdr" -> "hered").
+/// - mangling the user's vocabulary ("herdr" -> "hered"),
+/// - quietly dropping a word that carries meaning ("I'll email them tonight
+///   instead" -> "I'll email them tonight").
 ///
 /// Rejecting is always safe: the fallback is the deterministic rules output,
 /// so every check errs on the side of rejecting.
@@ -75,8 +77,34 @@ public enum AIOutputGuard {
             unexplainedDrops <= tolerance
         else { return nil }
 
+        // Even a few drops must be the kind a cleanup makes: small grammar
+        // words, fillers, or a repeat ("the the") whose word survives.
+        // Anything else ("instead", "not", a name) was part of what the
+        // speaker meant.
+        let takeBackable = correctable.flatMap { $0 }
+        let meaningfulDrops = missingWords(of: dropped, from: takeBackable).filter { word in
+            !cleanupDroppable.contains(word) && !outputWords.contains(word)
+        }
+        guard meaningfulDrops.isEmpty else { return nil }
+
         return candidate
     }
+
+    /// Words a cleanup may drop without changing what was meant: fillers,
+    /// hedges, and the small words grammar repair adds and removes.
+    /// Negations ("not", "no", "never") are deliberately absent.
+    static let cleanupDroppable: Set<String> = [
+        // Fillers and hedges.
+        "um", "umm", "uh", "uhh", "uhm", "er", "erm", "ah", "eh", "mm", "mhm", "hmm",
+        "like", "basically", "actually", "literally", "honestly", "seriously",
+        "just", "really", "very", "so", "well", "okay", "ok", "oh", "yeah",
+        "right", "anyway", "kind", "sort", "you", "know", "i", "mean", "guess",
+        // Grammar words.
+        "a", "an", "the", "and", "but", "or", "then", "that", "this", "it",
+        "is", "are", "was", "were", "be", "been", "am", "do", "does", "did",
+        "have", "has", "had", "will", "would", "to", "of", "for", "in", "on",
+        "at", "with", "as", "there",
+    ]
 
     // MARK: - Helpers
 

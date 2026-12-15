@@ -350,6 +350,26 @@ enum SpokenCorrections {
         ["scratch", "that"], ["delete", "that"], ["scratch", "the", "last"],
         ["delete", "the", "last"], ["delete", "last"],
     ]
+    /// Words that can follow "delete" / "scratch" to say what goes.
+    private static let commandObjectWords: Set<String> = [
+        "last", "previous", "two", "three", "sentence", "sentences", "word", "words",
+        "part", "bit", "line",
+    ]
+
+    /// The index of the next word token at or after `start`, skipping only
+    /// whitespace, or nil.
+    private static func nextWord(_ tokens: [Token], from start: Int) -> Int? {
+        var index = start
+        while index < tokens.count {
+            switch tokens[index] {
+            case .word: return index
+            case .whitespace: index += 1
+            default: return nil
+            }
+        }
+        return nil
+    }
+
     /// Everyday words that only signal a correction right after a comma.
     private static let commaSpanCues: [[String]] = [["sorry"], ["actually"], ["no"], ["wait"]]
 
@@ -382,7 +402,19 @@ enum SpokenCorrections {
                     }
                 }
             }
-            guard let cueEnd else { continue }
+            guard var cueEnd else { continue }
+
+            // "Delete that last sentence", "scratch the last two words": the
+            // words naming what goes are part of the command.
+            if ["delete", "scratch"].contains(tokens[index].text.lowercased()) {
+                var extended = 0
+                while extended < 3, let next = nextWord(tokens, from: cueEnd),
+                    commandObjectWords.contains(tokens[next].text.lowercased())
+                {
+                    cueEnd = next + 1
+                    extended += 1
+                }
+            }
 
             // Like the rules: a cue opens a clause ("five, no wait, six"),
             // so "there was no wait" or "can you delete that file" is prose.

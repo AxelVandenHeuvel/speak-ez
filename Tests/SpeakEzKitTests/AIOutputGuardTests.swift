@@ -56,7 +56,25 @@ import Testing
         #expect(accept("Push it to the main branch now please.", "Push.") == nil)
     }
 
+    @Test func rejectsDroppingAMeaningfulWord() {
+        // Seen in a real recording: the model dropped "instead".
+        #expect(accept("I'll email them tonight instead.", "I'll email them tonight.") == nil)
+        #expect(accept("We should not ship it today.", "We should ship it today.") == nil)
+        #expect(accept("Send the draft to Maria tomorrow.", "Send the draft tomorrow.") == nil)
+    }
+
     // MARK: - Accepted
+
+    @Test func acceptsDroppingFillersRepeatsAndSmallWords() {
+        #expect(accept("So um I want to uh see if this works.", "I want to see if this works.")
+            == "I want to see if this works.")
+        #expect(accept("We need the the new build.", "We need the new build.")
+            == "We need the new build.")
+        #expect(accept(
+            "It is ready for testing. And I'll send the notes Friday.",
+            "It is ready for testing. I'll send the notes Friday.")
+            == "It is ready for testing. I'll send the notes Friday.")
+    }
 
     @Test func acceptsGrammarFixes() {
         #expect(accept("Or is it language tool?", "Or is it a language tool?")
