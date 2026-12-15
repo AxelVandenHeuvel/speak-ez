@@ -1,10 +1,15 @@
 # speak-ez
 
 Hold a key, talk, let go.
-Clean text shows up wherever your cursor is.
+Your words appear in the text box as you say them, and the moment you let go they are cleaned up into the text you meant.
+
+![Words appearing in a message box as they are spoken, then cleaned up when the key is released](Assets/type-as-you-speak.gif)
+
+Said: "Hey team, quick update on the launch. The new build is ready for testing, and I'll send the release notes on Thursday, no wait, Friday morning."
+On release, the cleanup turns "on Thursday. No wait, Friday morning" into "on Friday morning".
 
 The point of this app is the cleanup, not just the transcription.
-Here is what that looks like:
+Here is the same sentence dictated with cleanup off, then on:
 
 ![Dictating the same sentence with refinement off, then on](Assets/demo.gif)
 
@@ -53,20 +58,31 @@ Both levels understand spoken self-correction, so you can fix a slip without tou
 - "Delete the last word" and "delete the last two words" remove just those words.
 - "Meet at five, no wait, six" types "Meet at six." Basic handles swaps of like-for-like values (numbers, days, months); AI also handles open-ended ones like "send it to Anna, I mean Maria".
 
-Corrections only reach back within the current recording, and ordinary sentences like "there was no wait at the clinic" are left alone.
+Corrections can also reach back into the text already in the box (see [Type as you speak](#type-as-you-speak)), and ordinary sentences like "there was no wait at the clinic" are left alone.
 Turn it off with "Apply Spoken Corrections" under Cleanup Includes.
 
-## Live preview
+## Type as you speak
 
-While you talk, what speakEZ is hearing shows up as gray text right where it will be inserted, continuing from your cursor and wrapping like typed text.
-When you let go, the real text replaces it.
+Your words are typed into the text box as you say them, like macOS Dictation, so the box grows and wraps exactly as it will with the final text.
+Words are corrected in place as the transcription firms up, and when you let go the text becomes the final transcript of the whole recording.
+Turn it off with "Type as You Speak" in the menu to have the text appear only when you let go.
 
-The preview re-transcribes the last few seconds of audio about twice a second with the same speech model, so it costs nothing extra to download and stays fast no matter how long you talk.
-It is only a preview: the inserted text still comes from transcribing the whole recording, so its quality is unchanged.
+The live text uses the same speech model, so it costs nothing extra to download.
+It only transcribes while you are speaking: whenever you pause, what you said so far is locked in, so the text stays put while you think and only your newest words are re-transcribed, no matter how long you talk.
+Line breaks are never typed (Return would send a chat message); they arrive with the final text.
+If you cancel (Esc) or nothing was heard, the typed text is removed again.
 
-Finding the cursor uses the Accessibility permission the app already has.
-Most apps report their cursor; where one does not, the preview shows in the recording capsule instead.
-Turn it off with "Live Preview" in the menu.
+Each dictation continues the text already in the box: it gets a space after the previous one, and no sentence-start capital when it continues an unfinished sentence.
+Spoken corrections apply live and can reach back into what is already there: start a new dictation with "Wait, scratch that." and the last sentence before the cursor disappears.
+
+![A new dictation starting with "Wait, scratch that" removes the previous sentence from the box](Assets/scratch-that.gif)
+
+Said, with "I'll call the vendor tomorrow afternoon." already in the box: "Wait, scratch that. I'll email them tonight instead."
+
+When you let go, only the words that changed are rewritten, so the cleanup of a long dictation never retypes the whole thing.
+
+Before every edit, speakEZ checks through Accessibility that the same text box still has focus and still shows what it expects before the cursor.
+If you click elsewhere or edit the text yourself mid-dictation, it stops touching the box and the final text is pasted at your cursor instead.
 
 ## Vocabulary
 
@@ -122,11 +138,11 @@ Open an issue if one of these matters to you; it helps me prioritize.
 - [x] Dictation history in the menu bar: see what was heard vs what was typed, copy either
 - [x] Granular cleanup toggles: fillers, stutters, vocabulary, capitalization, and spoken corrections as independent switches
 - [x] URL scheme and CLI (`speakez://toggle`) for Raycast, Keyboard Maestro, and scripts
-- [x] Live preview: gray text at the cursor showing what is being heard while you talk
+- [x] Type as you speak: words appear in the text box while you talk, revised in place, and the box grows like it does for typed text
 - [ ] Per-app tone profiles: casual in Slack, formal in Mail, technical terms preserved in terminals and editors
 - [ ] Keyword boosting: feed your vocabulary into the speech model itself for better jargon recognition
 - [x] Spoken self-correction: "meet at five, no wait, six" comes out as "Meet at six."
-- [ ] Self-correction across dictations: "scratch that" at the start of a new recording deletes the previous dictation's text
+- [x] Self-correction across dictations: "scratch that" at the start of a new recording deletes the previous dictation's last sentence
 - [ ] Local context awareness: cleanup can see a few hundred characters around your cursor so on-screen names and terms are spelled right; stays on-device like everything else
 
 ## Requirements
@@ -143,15 +159,17 @@ Open an issue if one of these matters to you; it helps me prioritize.
 ./Scripts/bundle.sh        # build speakEZ.app into build/
 ```
 
-To check the live preview without a microphone, focus a text field within 3 seconds of running:
+To check type as you speak without a microphone, focus a text field within 3 seconds of running:
 
 ```sh
 open -n build/speakEZ.app --args --preview-demo "$PWD/Tests/Fixtures/fixture.wav"
 ```
 
-It plays the recording through the preview as if spoken.
+It types the recording into the focused field as if spoken, then 5 seconds of silence with the key still held, and finishes with the final text as a real dictation would, printing every transcription pass and every change typed.
+Add `--env SPEAKEZ_DEMO_HOLD=command` (or `option`) to hold that key down the whole time like a held trigger key.
+Add `--env SPEAKEZ_DEMO_AI=1` to finish with the AI cleanup pass, and `--env SPEAKEZ_DEMO_QUIET=1` to shorten the silence to 1 second.
+The GIFs in this README were recorded this way, with recordings made by `say` and the screen captured by `screencapture -v`.
 Run it through `open` so it uses the app's own Accessibility permission.
-Set `SPEAKEZ_DEMO_SNAPSHOT_DIR` to also save the preview window as a PNG with its screen frame, for checking without screen recording permission.
 
 The pure logic (refinement rules, vocabulary matching, state machine) lives in `Sources/SpeakEzKit` with no AppKit or ML imports, so it is all unit-testable.
 CI runs the tests and the full pipeline on every push.

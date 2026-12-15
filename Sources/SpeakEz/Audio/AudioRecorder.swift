@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import SpeakEzKit
 
 /// One stretch of captured audio at a fixed sample rate.
 /// A recording is a list of segments because the input device (and with it the
@@ -7,6 +8,27 @@ import Foundation
 struct AudioSegment: Sendable {
     let samples: [Float]  // mono
     let sampleRate: Double
+
+    /// The audio between two recording times, across segments.
+    static func slice(_ segments: [AudioSegment], from start: Double, to end: Double)
+        -> [AudioSegment]
+    {
+        var result: [AudioSegment] = []
+        var segmentStart = 0.0
+        for segment in segments {
+            let segmentEnd = segmentStart + Double(segment.samples.count) / segment.sampleRate
+            defer { segmentStart = segmentEnd }
+            guard segmentEnd > start, segmentStart < end else { continue }
+            let first = max(0, Int(((start - segmentStart) * segment.sampleRate).rounded()))
+            let last = min(
+                segment.samples.count, Int(((end - segmentStart) * segment.sampleRate).rounded()))
+            guard first < last else { continue }
+            result.append(
+                AudioSegment(
+                    samples: Array(segment.samples[first..<last]), sampleRate: segment.sampleRate))
+        }
+        return result
+    }
 }
 
 /// Captures microphone audio with AVAudioEngine, downmixed to mono Float32 at
@@ -19,6 +41,10 @@ final class AudioRecorder: @unchecked Sendable {
     private var currentSamples: [Float] = []
     private var currentRate: Double = 0
     private var recording = false
+    /// Loudness of each captured buffer, for the live preview's speech
+    /// detection, and the recording time it ends at.
+    private var levels: [PreviewStream.LevelChunk] = []
+    private var capturedSeconds: Double = 0
 
     /// Called on the main thread with a 0...1 level for the overlay meter.
     var onLevel: (@MainActor @Sendable (Float) -> Void)?
@@ -31,9 +57,7 @@ final class AudioRecorder: @unchecked Sendable {
     var capturedDuration: TimeInterval {
         lock.lock()
         defer { lock.unlock() }
-        let sealed = segments.reduce(0.0) { $0 + Double($1.samples.count) / $1.sampleRate }
-        let current = currentRate > 0 ? Double(currentSamples.count) / currentRate : 0
-        return sealed + current
+        return capturedSeconds
     }
 
     init() {
@@ -50,6 +74,8 @@ final class AudioRecorder: @unchecked Sendable {
         lock.lock()
         segments = []
         currentSamples = []
+        levels = []
+        capturedSeconds = 0
         recording = true
         lock.unlock()
         try installTapAndStart()
@@ -67,10 +93,17 @@ final class AudioRecorder: @unchecked Sendable {
         return result
     }
 
-    /// A copy of the most recent `seconds` of audio, without interrupting
-    /// capture, for the live preview. `trimmed` is true when older audio
-    /// was left out.
-    func recentAudio(seconds: Double) -> (segments: [AudioSegment], trimmed: Bool) {
+    /// The loudness timeline so far and the recording time it reaches, for
+    /// the live preview.
+    func levelTimeline() -> (levels: [PreviewStream.LevelChunk], captured: Double) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (levels, capturedSeconds)
+    }
+
+    /// A copy of the audio between two recording times, without
+    /// interrupting capture, for the live preview.
+    func audio(from start: Double, to end: Double) -> [AudioSegment] {
         lock.lock()
         var all = segments
         if !currentSamples.isEmpty, currentRate > 0 {
@@ -78,21 +111,7 @@ final class AudioRecorder: @unchecked Sendable {
         }
         lock.unlock()
 
-        var remaining = seconds
-        var recent: [AudioSegment] = []
-        for segment in all.reversed() {
-            guard remaining > 0 else { return (recent, true) }
-            let wanted = Int(remaining * segment.sampleRate)
-            if segment.samples.count <= wanted {
-                recent.insert(segment, at: 0)
-                remaining -= Double(segment.samples.count) / segment.sampleRate
-            } else {
-                let tail = Array(segment.samples.suffix(wanted))
-                recent.insert(AudioSegment(samples: tail, sampleRate: segment.sampleRate), at: 0)
-                return (recent, true)
-            }
-        }
-        return (recent, false)
+        return AudioSegment.slice(all, from: start, to: end)
     }
 
     func discard() {
@@ -102,6 +121,8 @@ final class AudioRecorder: @unchecked Sendable {
         recording = false
         segments = []
         currentSamples = []
+        levels = []
+        capturedSeconds = 0
     }
 
     private func installTapAndStart() throws {
@@ -141,19 +162,18 @@ final class AudioRecorder: @unchecked Sendable {
             for frame in 0..<frames { mono[frame] *= scale }
         }
 
+        let db = PreviewStream.decibels(of: mono)
         lock.lock()
         let isRecording = recording
-        if isRecording {
+        if isRecording, currentRate > 0 {
             currentSamples.append(contentsOf: mono)
+            capturedSeconds += Double(frames) / currentRate
+            levels.append(PreviewStream.LevelChunk(end: capturedSeconds, decibels: db))
         }
         lock.unlock()
         guard isRecording else { return }
 
-        // RMS -> perceptual 0...1 level for the meter (-50 dB floor).
-        var sumOfSquares: Float = 0
-        for sample in mono { sumOfSquares += sample * sample }
-        let rms = (sumOfSquares / Float(frames)).squareRoot()
-        let db = 20 * log10(max(rms, .leastNormalMagnitude))
+        // Perceptual 0...1 level for the meter (-50 dB floor).
         let level = max(0, min(1, (db + 50) / 50))
         if let onLevel {
             Task { @MainActor in onLevel(level) }

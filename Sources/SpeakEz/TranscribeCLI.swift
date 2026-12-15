@@ -28,17 +28,21 @@ enum TranscribeCLI {
         }
     }
 
-    /// Live preview check without a microphone:
+    /// Type-as-you-speak check without a microphone:
     /// `speakEZ --preview-demo file.wav` waits 3 s (focus a text field),
-    /// then feeds the file through the live preview in half-second steps as
-    /// if it were being spoken, drawing ghost text at the cursor of the
-    /// frontmost app. Prints the caret it found and each preview.
+    /// then plays the file through live typing in real time as if it were
+    /// being spoken, followed by 5 s of silence with the key still held, and
+    /// finishes with the final text as a real dictation would. Prints each
+    /// transcription pass and each change typed. `SPEAKEZ_DEMO_HOLD=option` (or `command`) holds that
+    /// right-hand key down throughout, like a held trigger key.
     @MainActor static func runPreviewDemoIfRequested() {
         let arguments = CommandLine.arguments
         guard let flagIndex = arguments.firstIndex(of: "--preview-demo"),
             flagIndex + 1 < arguments.count
         else { return }
         let url = URL(fileURLWithPath: arguments[flagIndex + 1])
+        let environment = ProcessInfo.processInfo.environment
+        let heldKey = environment["SPEAKEZ_DEMO_HOLD"].flatMap(HeldKey.init(rawValue:))
 
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
@@ -50,58 +54,128 @@ enum TranscribeCLI {
                 try await Task.sleep(for: .seconds(3))
 
                 print("ACCESSIBILITY TRUSTED: \(AXIsProcessTrusted())")
-                let ghost = GhostTextPanel()
+                // The real trigger monitor watches along: our keystrokes must
+                // never look like a shortcut typed during the hold.
+                let monitor = HotkeyMonitor()
+                monitor.trigger = .rightOption
+                monitor.onOtherKeyDuringHold = { print("MONITOR: other key during hold (would cancel)") }
+                monitor.onTriggerDown = { print("MONITOR: trigger down") }
+                print("MONITOR: \(monitor.start() ? "listening" : "unavailable")")
+                if let heldKey {
+                    heldKey.post(down: true)
+                    try await Task.sleep(for: .milliseconds(100))
+                    let flags = CGEventSource.flagsState(.combinedSessionState)
+                    print("HOLDING \(heldKey.rawValue): system sees it held = \(flags.contains(heldKey.flag))")
+                }
                 let overlay = RecordingOverlayPanel()
-                if let caret = await CaretLocator.locate() {
-                    print("CARET: \(caret.rect) left=\(String(describing: caret.textLeft)) right=\(String(describing: caret.textRight))")
-                    ghost.attach(to: caret)
-                } else {
-                    print("CARET: not found, using the capsule")
-                    overlay.show(.recording)
+                overlay.show(.recording)
+                let typer = LiveTyper()
+                print("TYPING: \(typer.begin() ? "started" : "not possible here")")
+                print("CONTEXT: \(typer.context)")
+
+                // The recording plays in real time, then 5 s of quiet room
+                // noise as if the trigger key were still held.
+                var audio = samples
+                let quietSeconds = Double(environment["SPEAKEZ_DEMO_QUIET"] ?? "") ?? 5
+                audio += (0..<Int(quietSeconds * 16_000)).map { _ in Float.random(in: -0.0005...0.0005) }
+                let chunk = 1_600  // 0.1 s, like the recorder's buffers
+                let levels = stride(from: 0, to: audio.count, by: chunk).map { start in
+                    let end = min(start + chunk, audio.count)
+                    return PreviewStream.LevelChunk(
+                        end: Double(end) / 16_000,
+                        decibels: PreviewStream.decibels(of: audio[start..<end]))
                 }
 
                 let rules = RulesRefiner()
-                let step = 8_000  // 0.5 s at 16 kHz
-                let window = Int(LivePreview.audioWindowSeconds * 16_000)
-                var end = step
-                while end <= samples.count + step {
-                    let upTo = min(end, samples.count)
-                    let start = max(0, upTo - window)
-                    let segment = AudioSegment(
-                        samples: Array(samples[start..<upTo]), sampleRate: 16_000)
-                    let passStart = Date()
-                    if let heard = await service.preview([segment]) {
-                        let text = LivePreview.previewText(
-                            heard: heard, audioWasTrimmed: start > 0, rules: rules)
-                        if ghost.isAttached {
-                            ghost.show(LivePreview.displayText(text, audioWasTrimmed: start > 0))
-                        } else {
-                            overlay.model.preview = LivePreview.displayText(
-                                text, audioWasTrimmed: start > 0, maxCharacters: 80)
-                            overlay.refreshLayout()
+                var stream = PreviewStream()
+                var shown = ""
+                var passes = 0
+                let started = Date()
+                while true {
+                    try await Task.sleep(for: .milliseconds(150))
+                    let now = min(Date().timeIntervalSince(started), Double(audio.count) / 16_000)
+                    let heardLevels = levels.filter { $0.end <= now }
+                    // The capsule's bars follow the audio, as for a microphone.
+                    if let latest = heardLevels.last {
+                        let level = Float(max(0, min(1, (latest.decibels + 50) / 40)))
+                        overlay.model.level = overlay.model.level * 0.6 + level * 0.4
+                    }
+                    if let pass = stream.nextPass(levels: heardLevels, now: now) {
+                        let segment = AudioSegment(
+                            samples: Array(audio[Int(pass.from * 16_000)..<Int(pass.to * 16_000)]),
+                            sampleRate: 16_000)
+                        let passStart = Date()
+                        if let heard = await service.preview([segment]) {
+                            stream.received(heard, for: pass)
                         }
-                        print(String(format: "%.1fs (pass %.0f ms): %@",
-                            Double(upTo) / 16_000, Date().timeIntervalSince(passStart) * 1000, text))
+                        passes += 1
+                        print(String(format: "%.2fs pass %d %.1f-%.1fs%@ (%.0f ms)",
+                            now, passes, pass.from, pass.to, pass.commits ? " commit" : "",
+                            Date().timeIntervalSince(passStart) * 1000))
                     }
-                    try await Task.sleep(for: .milliseconds(500))
-                    end += step
+                    let text = LivePreview.previewText(heard: stream.text, rules: rules)
+                    if text != shown {
+                        shown = text
+                        do {
+                            // Re-press the held key so every edit happens while
+                            // the system sees it down.
+                            if let heldKey {
+                                heldKey.post(down: false)
+                                try await Task.sleep(for: .milliseconds(30))
+                                heldKey.post(down: true)
+                                try await Task.sleep(for: .milliseconds(60))
+                                let held = CGEventSource.flagsState(.combinedSessionState)
+                                    .contains(heldKey.flag)
+                                print("  edit with \(heldKey.rawValue) held: \(held)")
+                            }
+                            typer.update(to: text, applyCorrections: true)
+                        }
+                        print(String(format: "%.2fs shown: %@", now, text))
+                    }
+                    if now >= Double(audio.count) / 16_000 { break }
                 }
-                // Save what is on screen so the look can be checked without
-                // screen recording permission: each visible window as a PNG
-                // plus its frame (AppKit coordinates).
-                if let directory = ProcessInfo.processInfo.environment["SPEAKEZ_DEMO_SNAPSHOT_DIR"] {
-                    for (index, window) in app.windows.enumerated() where window.isVisible {
-                        guard let view = window.contentView,
-                            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
-                        else { continue }
-                        view.cacheDisplay(in: view.bounds, to: rep)
-                        let path = "\(directory)/window\(index).png"
-                        try rep.representation(using: .png, properties: [:])?
-                            .write(to: URL(fileURLWithPath: path))
-                        print("SNAPSHOT: \(path) frame=\(window.frame) scale=\(window.backingScaleFactor)")
+                print("PASSES: \(passes), committed: \(stream.committed)")
+
+                // Finish like a real dictation: the full recording, cleaned
+                // up, replaces the live text.
+                let speechLevels = levels.filter { $0.end <= Double(samples.count) / 16_000 }
+                let cuts = PreviewStream.finalCuts(
+                    levels: speechLevels, duration: Double(samples.count) / 16_000)
+                print("FINAL CUTS: \(cuts.map { String(format: "%.1f", $0) })")
+                overlay.show(.processing)
+                let ruleRefined = rules.refineSync(
+                    try await service.transcribe(
+                        [AudioSegment(samples: samples, sampleRate: 16_000)], cuts: cuts))
+                var placed = LiveTyping.correctAcross(context: typer.context, dictated: ruleRefined)
+                // SPEAKEZ_DEMO_AI=1: the AI cleanup pass, as with AI refinement on.
+                if environment["SPEAKEZ_DEMO_AI"] == "1", !placed.dictated.isEmpty {
+                    if let polished = await AIRefiner.refine(
+                        placed.dictated, vocabulary: [], applyCorrections: true)
+                    {
+                        print("AI: \(polished)")
+                        placed.dictated = polished
+                    } else {
+                        print("AI: unavailable, keeping the rules cleanup")
                     }
                 }
-                try await Task.sleep(for: .seconds(2))
+                let revisedAt = Date()
+                let revised = await typer.finish(
+                    keptContext: placed.keptContext, final: placed.dictated)
+                if !revised {
+                    _ = TextInserter().insert(
+                        LiveTyping.joining(placed.dictated, after: placed.keptContext))
+                }
+                overlay.hide()
+                print("FINAL: \(placed.dictated)")
+                print(String(format: "REVISED IN PLACE: %@ (%.0f ms)", revised ? "yes" : "no, pasted",
+                    Date().timeIntervalSince(revisedAt) * 1000))
+                if let heldKey {
+                    let flags = CGEventSource.flagsState(.combinedSessionState)
+                    print("STILL HOLDING \(heldKey.rawValue): \(flags.contains(heldKey.flag))")
+                    heldKey.post(down: false)
+                }
+                try await Task.sleep(for: .seconds(1))
+                print("FIELD: \(focusedFieldText() ?? "(unreadable)")")
                 exit(0)
             } catch {
                 FileHandle.standardError.write("preview demo failed: \(error)\n".data(using: .utf8)!)
@@ -109,6 +183,42 @@ enum TranscribeCLI {
             }
         }
         app.run()
+    }
+
+    /// A trigger key the demo can hold down system-wide.
+    private enum HeldKey: String {
+        case option, command
+
+        var flag: CGEventFlags { self == .option ? .maskAlternate : .maskCommand }
+
+        func post(down: Bool) {
+            let source = CGEventSource(stateID: .hidSystemState)
+            let keyCode: CGKeyCode = self == .option ? 61 : 54  // the right-hand keys
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: down)
+            else { return }
+            event.type = .flagsChanged
+            event.flags = down ? flag : []
+            event.post(tap: .cghidEventTap)
+        }
+    }
+
+    /// The text of the focused field in the frontmost app.
+    private static func focusedFieldText() -> String? {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else {
+            return nil
+        }
+        let app = AXUIElementCreateApplication(pid)
+        var focused: CFTypeRef?
+        guard
+            AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused)
+                == .success, let focused
+        else { return nil }
+        var value: CFTypeRef?
+        guard
+            AXUIElementCopyAttributeValue(
+                focused as! AXUIElement, kAXValueAttribute as CFString, &value) == .success
+        else { return nil }
+        return value as? String
     }
 
     /// Headless AI refinement check: `speakEZ --refine "some text"` prints

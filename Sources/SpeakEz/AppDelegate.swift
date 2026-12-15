@@ -203,11 +203,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(withIcon(refinementMenuItem(), "wand.and.stars"))
         menu.addItem(withIcon(triggerMenuItem(), "keyboard"))
         menu.addItem(withIcon(vocabularyMenuItem(), "character.book.closed"))
-        let previewItem = NSMenuItem(
-            title: "Live Preview", action: #selector(toggleLivePreview), keyEquivalent: "")
-        previewItem.target = self
+        let typingItem = NSMenuItem(
+            title: "Type as You Speak", action: #selector(toggleTypeAsYouSpeak),
+            keyEquivalent: "")
+        typingItem.target = self
         menu.addItem(
-            withIcon(previewItem, settings.livePreview ? "checkmark.circle.fill" : "circle"))
+            withIcon(typingItem, settings.typeAsYouSpeak ? "checkmark.circle.fill" : "circle"))
 
         menu.addItem(.separator())
         // State is conveyed by the icon, not a checkmark: a lone checkable
@@ -573,8 +574,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSWorkspace.shared.open(store.fillersURL)
     }
 
-    @objc private func toggleLivePreview() {
-        settings.livePreview.toggle()
+    @objc private func toggleTypeAsYouSpeak() {
+        settings.typeAsYouSpeak.toggle()
     }
 
     @objc private func toggleLaunchAtLogin() {

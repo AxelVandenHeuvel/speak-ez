@@ -3,7 +3,8 @@ import Foundation
 /// Applies the speaker's own spoken corrections to a transcript, so the text
 /// reflects what they meant instead of containing the correction phrase.
 ///
-/// Two kinds are handled, both only within one recording:
+/// Two kinds are handled within one recording (and explicit commands can
+/// also reach text that was already there, see `applyAcross`):
 ///
 /// 1. Explicit editing commands, which delete what came before them:
 ///    - "scratch that" / "delete that": the sentence said just before
@@ -28,9 +29,44 @@ enum SpokenCorrections {
         var tokens = tokens
         // Each edit changes what later commands refer to, so apply one at a
         // time, left to right, until nothing matches.
-        while let edited = applyFirstCommand(tokens) { tokens = edited }
+        while let edit = applyFirstCommand(tokens, from: 0) { tokens = edit.tokens }
         while let edited = applyFirstReplacement(tokens) { tokens = edited }
         return tokens
+    }
+
+    /// Applies explicit commands in a new dictation that reach back into
+    /// `context`, the text that was already in the field before the cursor
+    /// ("Wait, scratch that." right after an earlier dictation). Commands
+    /// already in the context are never acted on: it is only reached into.
+    /// Returns how much of the context survives (always a prefix of it) and
+    /// what is left of the dictation, or nil when nothing reached back.
+    static func applyAcross(context: String, dictated: String)
+        -> (keptContext: String, dictated: String)?
+    {
+        let dictated = dictated.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !context.isEmpty, !dictated.isEmpty else { return nil }
+        let separator = context.last?.isWhitespace == true ? "" : " "
+        var boundary = Tokenizer.tokenize(context + separator).count
+        var tokens = Tokenizer.tokenize(context + separator + dictated)
+        var keptContextTokens: Int?
+        while let edit = applyFirstCommand(tokens, from: boundary) {
+            tokens = edit.tokens
+            if edit.removed.lowerBound < boundary {
+                let removedBefore = min(edit.removed.upperBound, boundary) - edit.removed.lowerBound
+                boundary -= removedBefore
+                keptContextTokens = min(keptContextTokens ?? .max, edit.removed.lowerBound)
+            }
+        }
+        guard let keptContextTokens else { return nil }
+        var kept = Tokenizer.join(Array(tokens[..<keptContextTokens]))
+        let rest = Tokenizer.join(Array(tokens[boundary...]))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // Punctuation left over ("on." after deleting "Friday") attaches to
+        // the word before it.
+        if let first = rest.first, first.isPunctuation {
+            while kept.last?.isWhitespace == true { kept.removeLast() }
+        }
+        return (String(context.prefix(kept.count)), rest)
     }
 
     // MARK: - Explicit commands
@@ -85,13 +121,20 @@ enum SpokenCorrections {
         "actually", "no", "oh", "oops", "sorry", "wait", "okay", "ok", "so",
     ]
 
-    private static func applyFirstCommand(_ tokens: [Token]) -> [Token]? {
-        for index in tokens.indices {
+    /// The first command at or after `from`, applied: the edited tokens and
+    /// the range of the original tokens it removed. Lead-ins are never taken
+    /// from before `from`.
+    private static func applyFirstCommand(_ tokens: [Token], from: Int)
+        -> (tokens: [Token], removed: Range<Int>)?
+    {
+        for index in tokens.indices where index >= from {
             guard case .word = tokens[index] else { continue }
             for command in commands {
                 guard let end = matchWords(command.words, in: tokens, at: index) else { continue }
-                if let edited = applyCommand(command, in: tokens, start: index, end: end) {
-                    return edited
+                if let edit = applyCommand(
+                    command, in: tokens, start: index, end: end, earliestStart: from)
+                {
+                    return edit
                 }
             }
         }
@@ -100,8 +143,8 @@ enum SpokenCorrections {
 
     /// `start..<end` is the command's own word span.
     private static func applyCommand(
-        _ command: Command, in tokens: [Token], start: Int, end: Int
-    ) -> [Token]? {
+        _ command: Command, in tokens: [Token], start: Int, end: Int, earliestStart: Int
+    ) -> (tokens: [Token], removed: Range<Int>)? {
         // It must stand on its own: punctuation or the end must follow.
         let next = skipWhitespace(tokens, from: end)
         let followedByEnd = next == tokens.count
@@ -114,7 +157,18 @@ enum SpokenCorrections {
         // that" the "no" is part of what is being scratched.
         var commandStart = start
         while let previous = previousWord(tokens, before: commandStart, allowComma: true),
+            previous >= earliestStart,
             leadIns.contains(tokens[previous].text.lowercased())
+        {
+            commandStart = previous
+        }
+        // "Wait, scratch that" is often heard as "We'd scratch that"; only
+        // at the start of a sentence, where "we'd" cannot be prose.
+        if let previous = previousWord(tokens, before: commandStart, allowComma: false),
+            previous >= earliestStart,
+            tokens[previous].text.lowercased() == "we'd",
+            previousNonWhitespace(tokens, before: previous).map({ isSentenceEnd(tokens[$0]) })
+                ?? true
         {
             commandStart = previous
         }
@@ -164,7 +218,7 @@ enum SpokenCorrections {
 
         var result = tokens
         result.removeSubrange(removalStart..<removalEnd)
-        return result
+        return (result, removalStart..<removalEnd)
     }
 
     /// Index where the sentence containing `index` begins: after the last

@@ -109,6 +109,11 @@ final class HotkeyMonitor {
             break
         }
 
+        // Our own live-typing keystrokes are not the user's.
+        if event.getIntegerValueField(.eventSourceUserData) == LiveTyper.eventMarker {
+            return
+        }
+
         if captureHandler != nil {
             handleCapture(type: type, event: event)
             return

@@ -1,6 +1,7 @@
 import AVFoundation
 import FluidAudio
 import Foundation
+import SpeakEzKit
 
 /// Owns the Parakeet models: downloads them on first launch, keeps them warm
 /// in memory, and turns recorded audio segments into text.
@@ -71,6 +72,22 @@ actor TranscriptionService {
         var state = TdtDecoderState.make()
         let result = try await manager.transcribe(samples16k, decoderState: &state)
         return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Transcribes a recording cut at `cuts` (seconds, inside pauses; see
+    /// `PreviewStream.finalCuts`), one model pass per piece, and joins the
+    /// pieces. Recordings longer than one model window otherwise get split
+    /// blindly inside the model, which can drop the word at the seam.
+    func transcribe(_ segments: [AudioSegment], cuts: [Double]) async throws -> String {
+        guard !cuts.isEmpty else { return try await transcribe(segments) }
+        let duration = segments.reduce(0.0) { $0 + Double($1.samples.count) / $1.sampleRate }
+        let bounds = [0] + cuts + [duration]
+        var text = ""
+        for (start, end) in zip(bounds, bounds.dropFirst()) {
+            let piece = try await transcribe(AudioSegment.slice(segments, from: start, to: end))
+            text = PreviewStream.joined(text, piece)
+        }
+        return text
     }
 
     /// A quick transcription of recent audio for the live preview, or nil

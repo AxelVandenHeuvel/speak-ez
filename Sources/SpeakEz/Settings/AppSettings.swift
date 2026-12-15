@@ -36,10 +36,11 @@ final class AppSettings {
         }
     }
 
-    /// Gray preview text at the cursor while dictating.
-    var livePreview: Bool {
+    /// Type the words into the field while the user talks (like macOS
+    /// Dictation) instead of only when they let go.
+    var typeAsYouSpeak: Bool {
         didSet {
-            UserDefaults.standard.set(livePreview, forKey: "livePreview")
+            UserDefaults.standard.set(typeAsYouSpeak, forKey: "typeAsYouSpeak")
         }
     }
 
@@ -66,6 +67,12 @@ final class AppSettings {
         refinementOptions =
             UserDefaults.standard.data(forKey: "refinementOptions")
             .flatMap { try? JSONDecoder().decode(RefinementOptions.self, from: $0) } ?? .all
-        livePreview = UserDefaults.standard.object(forKey: "livePreview") as? Bool ?? true
+        // Earlier versions stored a preview style or an on/off switch;
+        // only an explicit "off" carries over.
+        let defaults = UserDefaults.standard
+        typeAsYouSpeak =
+            defaults.object(forKey: "typeAsYouSpeak") as? Bool
+            ?? (defaults.string(forKey: "livePreviewStyle") != "off"
+                && defaults.object(forKey: "livePreview") as? Bool != false)
     }
 }
