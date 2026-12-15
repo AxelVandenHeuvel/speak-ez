@@ -1,4 +1,4 @@
-# speak-ez
+# speakEZ
 
 Hold a key, talk, let go.
 Your words appear in the text box as you say them, and the moment you let go they are cleaned up into the text you meant.
@@ -9,12 +9,13 @@ Said: "Hey team, quick update on the launch. The new build is ready for testing,
 On release, the cleanup turns "on Thursday. No wait, Friday morning" into "on Friday morning".
 
 The point of this app is the cleanup, not just the transcription.
-Here is the same sentence dictated with cleanup off, then on:
+A few real dictations:
 
-![Dictating the same sentence with refinement off, then on](Assets/demo.gif)
-
-The first line is refinement turned off: exactly what was said, ums included.
-The second line is the same sentence dictated again with refinement on.
+| You say | speakEZ types |
+| --- | --- |
+| Yeah, I um so I was thinking about getting back to them later. | Yeah, I was thinking about getting back to them later. |
+| Why do we need like a cloud provider like AWS and Cloudflare? | Why do we need a cloud provider like AWS and Cloudflare? |
+| I think it is. Wait, delete that. It might be working. | It might be working. |
 
 Everything runs on your Mac.
 No account, no subscription, no telemetry, and nothing is ever uploaded.
@@ -139,10 +140,10 @@ Open an issue if one of these matters to you; it helps me prioritize.
 - [x] Granular cleanup toggles: fillers, stutters, vocabulary, capitalization, and spoken corrections as independent switches
 - [x] URL scheme and CLI (`speakez://toggle`) for Raycast, Keyboard Maestro, and scripts
 - [x] Type as you speak: words appear in the text box while you talk, revised in place, and the box grows like it does for typed text
-- [ ] Per-app tone profiles: casual in Slack, formal in Mail, technical terms preserved in terminals and editors
-- [ ] Keyword boosting: feed your vocabulary into the speech model itself for better jargon recognition
 - [x] Spoken self-correction: "meet at five, no wait, six" comes out as "Meet at six."
 - [x] Self-correction across dictations: "scratch that" at the start of a new recording deletes the previous dictation's last sentence
+- [ ] Per-app tone profiles: casual in Slack, formal in Mail, technical terms preserved in terminals and editors
+- [ ] Keyword boosting: feed your vocabulary into the speech model itself for better jargon recognition
 - [ ] Local context awareness: cleanup can see a few hundred characters around your cursor so on-screen names and terms are spelled right; stays on-device like everything else
 
 ## Requirements
