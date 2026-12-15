@@ -25,11 +25,11 @@ speakEZ is open source, signed with Developer ID, and notarized by Apple.
 
 [Download the latest release](https://github.com/AxelVandenHeuvel/speak-ez/releases/latest), open the ZIP, and drag **speakEZ** into Applications.
 
-If you use **Homebrew**, run these commands in Terminal.
+Or install speakEZ with **Homebrew** in Terminal.
 
 ```sh
-brew tap axelvandenheuvel/tap
-brew install --cask speakez
+brew install --cask \
+axelvandenheuvel/tap/speakez
 ```
 
 To update, run `brew upgrade --cask speakez`.
