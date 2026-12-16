@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 312" role="img" aria-label="speakEZ">
+  <title>speakEZ</title>
+  <defs>
+    <linearGradient id="gold" x2="0" y2="1">
+      <stop stop-color="#f5da99"/>
+      <stop offset="1" stop-color="#d2a457"/>
+    </linearGradient>
+    <g id="wings" stroke="#d4ac67" stroke-width="2" fill="none">
+      <path d="M0 156h240m-240-14h218m-218 28h218M0 128h185M0 184h185"/>
+      <path d="M0 114h136M0 198h136" opacity=".5"/>
+      <path d="M0 100h72M0 212h72" opacity=".25"/>
+      <path d="m258 156 8-8 8 8-8 8Z" fill="#d4ac67" stroke="none"/>
+    </g>
+    <g id="mic" fill="none" stroke="#e8c27a" stroke-width="6">
+      <rect x="-34" y="-78" width="68" height="110" rx="34"/>
+      <path d="M-48-12V-3a48 48 0 0 0 96 0v-9M0 46v24m-29 3h58m-67 10h76"/>
+      <path d="M-34-39h25m-25 14h25m-25 14h25M9-39h25M9-25h25M9-11h25M0-77v32M-12-75v22m24-22v22M0 31V0M-12 28V3m24 25V3" stroke-width="5"/>
+    </g>
+    <g id="letters">
+      <g fill="none" stroke="#f6f2e7" stroke-width="13">
+        <path d="M62 47C55 37 45 31 30 31 13 31 3 39 3 51c0 29 58 14 58 44 0 13-13 22-30 22-16 0-29-7-36-18"/>
+        <path d="M91 27v128M91 74a42 43 0 1 0 84 0 42 43 0 1 0-84 0"/>
+        <path d="M279 97c-7 13-20 20-36 20-25 0-43-18-43-43s18-43 42-43 41 18 41 41h-83"/>
+        <path d="M391 27v94M391 74a42 43 0 1 0-84 0 42 43 0 1 0 84 0"/>
+        <path d="M427-4v125m0-39 57-52m-33 32 41 57"/>
+      </g>
+      <g fill="url(#gold)" transform="translate(6)">
+        <path d="M515-3h84v21h-60v29h52v21h-52v32h61v21h-85Z"/>
+        <path d="M616-3h98v18l-69 85h70v21H614v-18l69-85h-67Z"/>
+        <path stroke="#10100f" stroke-width="3" fill="none" d="M599 7.5h-72v103H600M527 57.5h64M616 7.5h90l-84 103h93"/>
+      </g>
+    </g>
+  </defs>
+  <rect width="1440" height="312" rx="18" fill="#10100f"/>
+  <use href="#wings"/>
+  <use href="#wings" transform="translate(1440) scale(-1 1)"/>
+  <use href="#mic" transform="translate(391 156) scale(.94)"/>
+  <use href="#letters" transform="translate(485 101) scale(.84)"/>
+</svg>

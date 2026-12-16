@@ -1,4 +1,4 @@
-// Renders the speakEZ app icon ("EZ" on a violet gradient squircle) and
+// Renders the gold speakEZ monogram on a black tile and
 // packs it into Resources/AppIcon.icns.
 // Run: swift Scripts/make-icon.swift
 import AppKit
@@ -8,8 +8,16 @@ let canvas: CGFloat = 1024
 let inset: CGFloat = 92
 let cornerRadius: CGFloat = 186
 
-let image = NSImage(size: NSSize(width: canvas, height: canvas))
-image.lockFocus()
+// Use a fixed pixel size. NSImage.lockFocus() doubles it on Retina displays,
+// which makes iconutil silently skip the 512@2x representation.
+guard let bitmap = NSBitmapImageRep(
+    bitmapDataPlanes: nil, pixelsWide: Int(canvas), pixelsHigh: Int(canvas),
+    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+    let graphics = NSGraphicsContext(bitmapImageRep: bitmap)
+else { fatalError("could not create icon canvas") }
+NSGraphicsContext.saveGraphicsState()
+NSGraphicsContext.current = graphics
 
 let rect = NSRect(x: inset, y: inset, width: canvas - 2 * inset, height: canvas - 2 * inset)
 let squircle = NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius)
@@ -25,51 +33,40 @@ NSColor.black.setFill()
 squircle.fill()
 NSGraphicsContext.current?.restoreGraphicsState()
 
-let top = NSColor(calibratedRed: 0.58, green: 0.34, blue: 0.98, alpha: 1)
-let bottom = NSColor(calibratedRed: 0.24, green: 0.15, blue: 0.72, alpha: 1)
+let top = NSColor(srgbRed: 0.155, green: 0.15, blue: 0.14, alpha: 1)
+let bottom = NSColor(srgbRed: 0.035, green: 0.035, blue: 0.03, alpha: 1)
 NSGradient(starting: bottom, ending: top)!.draw(in: squircle, angle: 90)
 
-// A faint highlight that fades in toward the top gives the tile some depth
-// without any visible seam.
-let highlight = NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius)
-NSGraphicsContext.current?.saveGraphicsState()
-highlight.setClip()
-NSGradient(
-    starting: NSColor.white.withAlphaComponent(0.0),
-    ending: NSColor.white.withAlphaComponent(0.18)
-)!.draw(in: rect, angle: 90)
-NSGraphicsContext.current?.restoreGraphicsState()
+let gold = NSGradient(
+    starting: NSColor(srgbRed: 0.82, green: 0.64, blue: 0.34, alpha: 1),
+    ending: NSColor(srgbRed: 0.98, green: 0.87, blue: 0.63, alpha: 1))!
 
-// "EZ" in SF Rounded, heavy, white, optically centered.
-let baseFont = NSFont.systemFont(ofSize: 420, weight: .heavy)
-let font: NSFont =
-    baseFont.fontDescriptor.withDesign(.rounded)
-    .flatMap { NSFont(descriptor: $0, size: 420) } ?? baseFont
+// Keep the fine border inside the tile so the corners remain concentric.
+let margin: CGFloat = 38
+let border = NSBezierPath(
+    roundedRect: rect.insetBy(dx: margin, dy: margin),
+    xRadius: cornerRadius - margin, yRadius: cornerRadius - margin)
+border.lineWidth = 9
+gold.interpolatedColor(atLocation: 0.4).setStroke()
+border.stroke()
 
-let textShadow = NSShadow()
-textShadow.shadowColor = NSColor.black.withAlphaComponent(0.25)
-textShadow.shadowOffset = NSSize(width: 0, height: -8)
-textShadow.shadowBlurRadius = 12
+// Match the solid letters in the menu bar.
+let font = NSFont.systemFont(ofSize: 465, weight: .heavy)
+let text = NSAttributedString(string: "EZ", attributes: [.font: font])
+let line = CTLineCreateWithAttributedString(text)
+let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+let context = graphics.cgContext
+context.saveGState()
+context.textPosition = CGPoint(x: rect.midX - ink.midX, y: rect.midY - ink.midY)
+context.setTextDrawingMode(.clip)
+CTLineDraw(line, context)
+gold.draw(in: rect.insetBy(dx: 0, dy: (rect.height - ink.height) / 2), angle: 90)
+context.restoreGState()
 
-let attributes: [NSAttributedString.Key: Any] = [
-    .font: font,
-    .foregroundColor: NSColor.white,
-    .shadow: textShadow,
-    .kern: -8,
-]
-let text = NSAttributedString(string: "EZ", attributes: attributes)
-let textSize = text.size()
-text.draw(at: NSPoint(
-    x: (canvas - textSize.width) / 2,
-    y: (canvas - textSize.height) / 2 + 8))
-
-image.unlockFocus()
+NSGraphicsContext.restoreGraphicsState()
 
 // Write the master PNG, downscale into an iconset, pack as icns.
-guard let tiff = image.tiffRepresentation,
-    let rep = NSBitmapImageRep(data: tiff),
-    let png = rep.representation(using: .png, properties: [:])
-else {
+guard let png = bitmap.representation(using: .png, properties: [:]) else {
     fatalError("could not render icon")
 }
 

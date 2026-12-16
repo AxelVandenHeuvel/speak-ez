@@ -39,7 +39,7 @@ open "/Applications/$APP_NAME"
 
 cat <<'DONE'
 
-speakEZ is installed and running (waveform icon in the menu bar).
+speakEZ is running in the menu bar under EZ.
 
   1. Approve the Microphone, Input Monitoring, and Accessibility prompts.
   2. Choose "Relaunch speakEZ" in the menu bar if it appears.

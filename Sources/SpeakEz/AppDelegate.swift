@@ -11,70 +11,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var modelStatus: TranscriptionService.Status = .notLoaded
     private var hotkeyRetryTimer: Timer?
 
-    /// The idle menu-bar glyph: a little "ez", drawn as a template image so
-    /// it follows the menu bar's light/dark appearance.
-    private static let ezIcon: NSImage = {
-        let base = NSFont.systemFont(ofSize: 14, weight: .heavy)
-        let font =
-            base.fontDescriptor.withDesign(.rounded)
-            .flatMap { NSFont(descriptor: $0, size: 14) } ?? base
-        let text = NSAttributedString(
-            string: "ez", attributes: [.font: font, .foregroundColor: NSColor.black])
-
-        // Font metric APIs and draw(at:) coordinate conventions disagree
-        // about where glyphs actually land, so measure empirically: render
-        // once offscreen, find the ink bounds in the bitmap, then draw again
-        // with the ink mathematically centered.
-        let probeOrigin = NSPoint(x: 20, y: 20)
-        let probe = NSImage(size: NSSize(width: 80, height: 60))
-        probe.lockFocus()
-        text.draw(at: probeOrigin)
-        probe.unlockFocus()
-
-        var ink = NSRect.zero
-        if let tiff = probe.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
-            let scaleX = CGFloat(rep.pixelsWide) / probe.size.width
-            let scaleY = CGFloat(rep.pixelsHigh) / probe.size.height
-            var minX = rep.pixelsWide, maxX = -1, minY = rep.pixelsHigh, maxY = -1
-            for py in 0..<rep.pixelsHigh {
-                for px in 0..<rep.pixelsWide
-                where (rep.colorAt(x: px, y: py)?.alphaComponent ?? 0) > 0.1 {
-                    minX = min(minX, px)
-                    maxX = max(maxX, px)
-                    minY = min(minY, py)
-                    maxY = max(maxY, py)
-                }
-            }
-            if maxX >= minX {
-                // Bitmap rows are top-down; flip Y back to view coordinates.
-                ink = NSRect(
-                    x: CGFloat(minX) / scaleX,
-                    y: probe.size.height - CGFloat(maxY + 1) / scaleY,
-                    width: CGFloat(maxX - minX + 1) / scaleX,
-                    height: CGFloat(maxY - minY + 1) / scaleY)
-            }
+    /// Center the visible letters, excluding the font's space for descenders.
+    private static let idleIcon: NSImage = {
+        let image = NSImage(size: NSSize(width: 18, height: 16), flipped: false) { rect in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            let text = NSAttributedString(
+                string: "EZ", attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .heavy)])
+            let line = CTLineCreateWithAttributedString(text)
+            let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+            context.textPosition = CGPoint(x: rect.midX - ink.midX, y: rect.midY - ink.midY)
+            CTLineDraw(line, context)
+            return true
         }
-        guard ink.width > 0 else {
-            // Measurement failed somehow; fall back to naive centering.
-            let size = text.size()
-            let fallback = NSImage(size: NSSize(width: ceil(size.width), height: 16))
-            fallback.lockFocus()
-            text.draw(at: NSPoint(x: 0, y: (16 - size.height) / 2))
-            fallback.unlockFocus()
-            fallback.isTemplate = true
-            return fallback
-        }
-
-        let height: CGFloat = 16
-        let width = ceil(ink.width) + 2
-        let image = NSImage(size: NSSize(width: width, height: height))
-        image.lockFocus()
-        text.draw(
-            at: NSPoint(
-                x: probeOrigin.x - ink.minX + (width - ink.width) / 2,
-                y: probeOrigin.y - ink.minY + (height - ink.height) / 2))
-        image.unlockFocus()
         image.isTemplate = true
+        image.accessibilityDescription = "speakEZ"
         return image
     }()
 
@@ -148,7 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func setIdleIcon() {
-        statusItem.button?.image = Self.ezIcon
+        statusItem.button?.image = Self.idleIcon
     }
 
     private func setIcon(_ symbolName: String) {
