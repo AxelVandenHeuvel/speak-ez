@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/AxelVandenHeuvel/speak-ez/releases/latest/download/speakEZ.dmg"><strong>Download</strong></a>
-  &nbsp;·&nbsp; <a href="https://axelvandenheuvel.github.io/speak-ez/">Demo</a>
+  &nbsp;·&nbsp; <a href="https://speakez.live/">Demo</a>
   &nbsp;·&nbsp; <a href="#install">Install</a>
 </p>
 

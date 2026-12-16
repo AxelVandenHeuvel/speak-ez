@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "AxelVandenHeuvel/speak-ez"
-SITE = "https://axelvandenheuvel.github.io/speak-ez/"
+SITE = "https://speakez.live/"
 GITHUB = f"https://github.com/{REPO}"
 TOOLS = Path(".build/artifacts/sparkle/Sparkle/bin")
 ACCOUNT = "speakEZ"

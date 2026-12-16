@@ -24,7 +24,7 @@ BUILD=$((BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3]))
 
 IDENTITY="${SPEAKEZ_SIGN_IDENTITY:-}"
 PUBLIC_KEY="${SPARKLE_PUBLIC_KEY:-}"
-FEED="${SPARKLE_FEED_URL:-https://axelvandenheuvel.github.io/speak-ez/appcast.xml}"
+FEED="${SPARKLE_FEED_URL:-https://speakez.live/appcast.xml}"
 if [[ -n "$IDENTITY" || -n "$PUBLIC_KEY" ]]; then
     [[ -n "$IDENTITY" && "$CONF" == release ]] || fail "Update-enabled builds require a release signing identity."
     [[ "$PUBLIC_KEY" =~ ^[A-Za-z0-9+/]{43}=$ ]] || fail "Expected a base64-encoded Sparkle public key."
