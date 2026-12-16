@@ -3,35 +3,26 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: [docs/appcast.xml]
   pull_request:
 
 jobs:
   test:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Cache SwiftPM
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build
-          key: spm-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
-          restore-keys: spm-${{ runner.os }}-
+          key: spm-macos26-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}
+          restore-keys: spm-macos26-${{ runner.arch }}-
       - name: Unit tests
         run: ./Scripts/test.sh
       - name: Build app bundle
         run: ./Scripts/bundle.sh debug
-
-  integration:
-    # Full speech pipeline against the real models (~1 GB download, cached).
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Cache SwiftPM
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .build
-          key: spm-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
-          restore-keys: spm-${{ runner.os }}-
+      - name: Test update controls
+        run: ./Scripts/test-updates.sh
       - name: Cache models
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

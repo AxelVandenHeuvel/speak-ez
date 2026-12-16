@@ -6,14 +6,7 @@ import SpeakEzKit
 /// Owns the Parakeet models: downloads them on first launch, keeps them warm
 /// in memory, and turns recorded audio segments into text.
 actor TranscriptionService {
-    enum Status: Equatable, Sendable {
-        case notLoaded
-        case downloading
-        case loading
-        case ready
-        case failed(String)
-    }
-
+    typealias Status = SetupState.SpeechModel
     private(set) var status: Status = .notLoaded
     private var manager: AsrManager?
     private let converter = AudioConverter()
@@ -26,6 +19,7 @@ actor TranscriptionService {
     }
 
     private func setStatus(_ new: Status) async {
+        guard status != new else { return }
         status = new
         await onStatus(new)
     }
@@ -33,10 +27,12 @@ actor TranscriptionService {
     /// Downloads (first run only) and loads the models, then runs a dummy
     /// inference so CoreML finishes ANE compilation before the first real use.
     func warmUp() async {
-        guard manager == nil else { return }
+        guard status.canStart else { return }
         do {
-            await setStatus(.downloading)
-            let models = try await AsrModels.downloadAndLoad(version: .v3)
+            let cached = AsrModels.modelsExist(
+                at: AsrModels.defaultCacheDirectory(for: .v3), version: .v3)
+            await setStatus(cached ? .loading : .downloading(percent: 0))
+            let models = try await loadModels()
             await setStatus(.loading)
             let asrManager = AsrManager(config: .default)
             try await asrManager.loadModels(models)
@@ -50,6 +46,34 @@ actor TranscriptionService {
         } catch {
             manager = nil
             await setStatus(.failed(error.localizedDescription))
+        }
+    }
+
+    /// FluidAudio reports byte progress from a URL session callback. Keep
+    /// only the latest snapshot if the UI is busy, even on a fast network.
+    private func loadModels() async throws -> AsrModels {
+        let (events, continuation) = AsyncStream.makeStream(
+            of: DownloadProgress.self, bufferingPolicy: .bufferingNewest(1))
+        let reporting = Task {
+            for await event in events {
+                guard !Task.isCancelled, case .downloading = status else { return }
+                switch event.phase {
+                case .listing: continue
+                case .downloading:
+                    // FluidAudio 0.15.5 reserves the second half of a repo
+                    // load for compilation. Show the download on its own.
+                    await setStatus(status.advancingDownload(to: event.fractionCompleted * 2))
+                case .compiling:
+                    await setStatus(.loading)
+                }
+            }
+        }
+        defer {
+            continuation.finish()
+            reporting.cancel()
+        }
+        return try await AsrModels.downloadAndLoad(version: .v3) { progress in
+            continuation.yield(progress)
         }
     }
 

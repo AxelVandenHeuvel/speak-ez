@@ -4,3 +4,5 @@ build/
 *.xcodeproj
 .DS_Store
 *.dSYM
+
+__pycache__/

@@ -6,9 +6,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AxelVandenHeuvel/speak-ez/releases/latest"><strong>Download</strong></a>
-  &nbsp;·&nbsp; <a href="#install">Homebrew</a>
-  &nbsp;·&nbsp; <a href="#privacy">Privacy</a>
+  <a href="https://github.com/AxelVandenHeuvel/speak-ez/releases/latest/download/speakEZ.dmg"><strong>Download</strong></a>
+  &nbsp;·&nbsp; <a href="https://axelvandenheuvel.github.io/speak-ez/">Demo</a>
+  &nbsp;·&nbsp; <a href="#install">Install</a>
 </p>
 
 ![Live dictation in a message. The speaker changes Thursday to Friday morning and the draft updates in place.](Assets/type-as-you-speak.gif)
@@ -18,7 +18,9 @@
 speakEZ is free and open source.
 You’ll need an **Apple silicon Mac running macOS 14 or later**.
 
-[Download the signed and notarized app](https://github.com/AxelVandenHeuvel/speak-ez/releases/latest), unzip it, and drag **speakEZ** into Applications.
+[Download the signed and notarized disk image](https://github.com/AxelVandenHeuvel/speak-ez/releases/latest/download/speakEZ.dmg).
+Open **speakEZ.dmg**, drag **speakEZ** into Applications, then launch it from there.
+
 If you use Homebrew, run this in Terminal.
 
 ```sh
@@ -30,13 +32,22 @@ axelvandenheuvel/tap/speakez
 
 ### First dictation
 
-1. Open **speakEZ** and click **EZ** in the menu bar.
-2. Allow Microphone to record your voice, Input Monitoring to detect the key, and Accessibility to type.
-   Choose **Relaunch speakEZ** if it appears.
-3. Wait for the one-time speech model download (about 1 GB).
-   The download status disappears when it’s ready.
-4. Open a note, hold <kbd>Right Option</kbd>, and say “Meet at five, no wait, six.”
-   Let go and you should see **Meet at six.**
+1. In Setup, allow Microphone to record your voice, Input Monitoring to detect the shortcut, and Accessibility to type.
+   If you’ve enabled a permission in System Settings and it still appears off, choose **Relaunch speakEZ**.
+2. The speech model downloads once (about 1 GB).
+   When the permissions and model are ready, click **Continue**.
+3. Hold <kbd>Right Option</kbd> and say “Let’s meet at five, no wait, six.”
+   Let go and the practice field should show **Let’s meet at six.**
+
+Practice text stays out of History.
+Reopen the walkthrough from **EZ → Setup…** in the menu bar.
+
+### Updates
+
+Choose **EZ → Updates → Check for Updates…** in a downloaded copy of speakEZ.
+To opt in to automatic updates, enable **Check Automatically**, then **Install Automatically**.
+If you have 0.1.3 or earlier, install the current version once to get the updater.
+Local source builds stay under your control and never install updates.
 
 ## Type as you speak
 
@@ -122,6 +133,7 @@ Choose **History → Clear History** to delete them.
 
 [Report a bug](https://github.com/AxelVandenHeuvel/speak-ez/issues/new) or [build and test speakEZ](.github/CONTRIBUTING.md).
 For dictation issues, include the app you were using and a short example with personal details removed.
+The [release guide](.github/RELEASING.md) covers the installer, updates, and website.
 
 <details>
 <summary>Roadmap</summary>

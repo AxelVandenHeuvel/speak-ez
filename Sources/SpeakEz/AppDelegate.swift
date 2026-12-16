@@ -5,11 +5,10 @@ import SpeakEzKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
-    private let permissions = PermissionsManager()
+    private let updates = AppUpdates()
     private let controller = DictationController()
     private let settings = AppSettings.shared
-    private var modelStatus: TranscriptionService.Status = .notLoaded
-    private var hotkeyRetryTimer: Timer?
+    private lazy var setup = SetupCoordinator(controller: controller)
 
     /// Center the visible letters, excluding the font's space for descenders.
     private static let idleIcon: NSImage = {
@@ -43,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
+        updates.start()
 
         controller.onStateChange = { [weak self] state in
             switch state {
@@ -52,49 +52,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .inserting: self?.setIcon("text.cursor")
             }
         }
-        controller.onModelStatus = { [weak self] status in
-            self?.modelStatus = status
-        }
-
-        Task { [weak self] in
-            await self?.requestPermissionsAndStart()
-        }
+        setup.start()
     }
 
-    private func requestPermissionsAndStart() async {
-        NSLog(
-            "Permissions at launch: mic=%d input=%d ax=%d",
-            permissions.microphoneGranted ? 1 : 0,
-            permissions.inputMonitoringGranted ? 1 : 0,
-            permissions.accessibilityGranted ? 1 : 0)
-        if !permissions.microphoneGranted {
-            _ = await permissions.requestMicrophone()
-        }
-        if !permissions.inputMonitoringGranted {
-            permissions.requestInputMonitoring()
-        }
-        if !permissions.accessibilityGranted {
-            permissions.requestAccessibility()
-        }
-
-        controller.start()
-        if !controller.startHotkey() {
-            // Input Monitoring not granted yet: retry until it is, so the
-            // user does not have to relaunch after flipping the toggle.
-            setIcon("exclamationmark.triangle")
-            hotkeyRetryTimer = Timer.scheduledTimer(
-                withTimeInterval: 3, repeats: true
-            ) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self else { return }
-                    if self.controller.startHotkey() {
-                        self.hotkeyRetryTimer?.invalidate()
-                        self.hotkeyRetryTimer = nil
-                        self.setIdleIcon()
-                    }
-                }
-            }
-        }
+    @objc private func showSetup() {
+        setup.show()
     }
 
     private func setIdleIcon() {
@@ -112,39 +74,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
-        // Header: how to dictate, plus the model status only when it is not
-        // simply ready (ready is the normal state and needs no announcement).
+        setup.refreshPermissions()
         let verb = settings.triggerMode == .toggle ? "Tap" : "Hold"
-        menu.addItem(disabledItem("\(verb) \(settings.trigger.displayName) to dictate"))
-        if modelStatus != .ready {
+        if setup.state.permissionsReady && setup.state.hotkeyActive {
+            menu.addItem(disabledItem("\(verb) \(settings.trigger.displayName) to dictate"))
+        } else {
+            menu.addItem(disabledItem("Finish setup to dictate"))
+        }
+        if let modelStatusTitle {
             menu.addItem(disabledItem(modelStatusTitle))
         }
-
-        // The event tap actually running is the ground truth for Input
-        // Monitoring; the permission API can lag or lie after re-signing.
-        let inputMonitoringOK = controller.hotkeyActive || permissions.inputMonitoringGranted
-        let allOK =
-            permissions.microphoneGranted && inputMonitoringOK
-            && permissions.accessibilityGranted
-
-        if !allOK {
-            menu.addItem(.separator())
-            menu.addItem(permissionItem(
-                "Microphone", granted: permissions.microphoneGranted,
-                anchor: "Privacy_Microphone"))
-            menu.addItem(permissionItem(
-                "Input Monitoring", granted: inputMonitoringOK,
-                anchor: "Privacy_ListenEvent"))
-            menu.addItem(permissionItem(
-                "Accessibility", granted: permissions.accessibilityGranted,
-                anchor: "Privacy_Accessibility"))
-
-            let relaunchItem = NSMenuItem(
-                title: "Relaunch speakEZ (apply new permissions)",
-                action: #selector(relaunch), keyEquivalent: "")
-            relaunchItem.target = self
-            menu.addItem(relaunchItem)
-        }
+        let setupItem = NSMenuItem(title: "Setup…", action: #selector(showSetup), keyEquivalent: "")
+        setupItem.target = self
+        menu.addItem(withIcon(setupItem, "checklist"))
 
         menu.addItem(.separator())
         menu.addItem(withIcon(historyMenuItem(), "clock.arrow.circlepath"))
@@ -170,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loginItem.target = self
         menu.addItem(withIcon(loginItem, loginEnabled ? "checkmark.circle.fill" : "circle"))
 
+        menu.addItem(withIcon(updates.menuItem(), "arrow.triangle.2.circlepath"))
         let quitItem = NSMenuItem(
             title: "Quit speakEZ", action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q")
@@ -360,13 +303,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         text.count <= limit ? text : String(text.prefix(limit - 1)) + "…"
     }
 
-    private var modelStatusTitle: String {
-        switch modelStatus {
-        case .notLoaded: return "Speech model: waiting"
-        case .downloading: return "Speech model: downloading…"
-        case .loading: return "Speech model: loading…"
-        case .ready: return "Speech model: ready"
-        case .failed(let message): return "Speech model failed: \(message)"
+    private var modelStatusTitle: String? {
+        switch setup.state.speech {
+        case .notLoaded, .loading: "Preparing speech model…"
+        case .downloading(let percent): "Downloading speech model (\(percent)%)"
+        case .ready: nil
+        case .failed: "Open Setup to retry the speech model"
         }
     }
 
@@ -379,16 +321,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func disabledItem(_ title: String) -> NSMenuItem {
         NSMenuItem(title: title, action: nil, keyEquivalent: "")
-    }
-
-    private func permissionItem(_ title: String, granted: Bool, anchor: String) -> NSMenuItem {
-        let item = NSMenuItem(
-            title: "\(granted ? "✓" : "✗") \(title)",
-            action: granted ? nil : #selector(openPermissionSettings(_:)),
-            keyEquivalent: "")
-        item.target = self
-        item.representedObject = anchor
-        return item
     }
 
     // MARK: - Actions
@@ -484,17 +416,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Quits and reopens the app: needed after granting Input Monitoring or
-    /// Accessibility, which macOS only applies at process launch.
-    @objc private func relaunch() {
-        let bundlePath = Bundle.main.bundlePath
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", "sleep 0.5; /usr/bin/open \"\(bundlePath)\""]
-        try? process.run()
-        NSApp.terminate(nil)
-    }
-
     @objc private func editVocabulary() {
         let store = VocabularyStore.standard()
         if !FileManager.default.fileExists(atPath: store.vocabularyURL.path) {
@@ -538,10 +459,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } catch {
             NSLog("Launch at login toggle failed: %@", error.localizedDescription)
         }
-    }
-
-    @objc private func openPermissionSettings(_ sender: NSMenuItem) {
-        guard let anchor = sender.representedObject as? String else { return }
-        PermissionsManager.openSystemSettings(anchor: anchor)
     }
 }

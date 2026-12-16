@@ -76,3 +76,9 @@ The [README demos](../README.md#type-as-you-speak) use recordings created with `
 - [SpeakEz](../Sources/SpeakEz) handles audio capture, hotkeys, model inference, the menu bar, and text insertion.
 - [SpeakEzKitTests](../Tests/SpeakEzKitTests) covers the pure Swift logic.
   Include a regression test for any change in text handling.
+
+## Installer and update checks
+
+Run `./Scripts/test-updates.sh` to test update settings in a temporary app without network checks.
+Local builds have no update feed, so they keep running your own code.
+See [Maintaining speakEZ](RELEASING.md) to preview the disk image, edit the site, or publish a release.

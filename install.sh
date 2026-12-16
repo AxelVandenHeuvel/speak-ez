@@ -39,13 +39,13 @@ open "/Applications/$APP_NAME"
 
 cat <<'DONE'
 
-speakEZ is running in the menu bar under EZ.
+speakEZ is installed and running.
 
-  1. Approve the Microphone, Input Monitoring, and Accessibility prompts.
-  2. Choose "Relaunch speakEZ" in the menu bar if it appears.
+  1. Open EZ → Setup… in the menu bar if setup isn't already open.
+  2. Allow Microphone, Input Monitoring, and Accessibility.
   3. Wait for the one-time speech model download (about 1 GB).
-     The model status disappears from the menu when it’s ready.
-  4. Click in a text field, hold Right Option, speak, and release.
+  4. Click Continue and hold Right Option to try dictation.
 
 Speech recognition and cleanup run on your Mac.
+This source build does not install automatic updates.
 DONE

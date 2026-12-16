@@ -20,6 +20,17 @@ final class DictationController {
     /// Latest model status, for the menu.
     var onModelStatus: ((TranscriptionService.Status) -> Void)?
 
+    enum Destination {
+        case focusedField
+        case practice(PracticeField)
+        case disabled
+    }
+
+    /// Resolve just once on key-down. Practice never uses the pasteboard,
+    /// changes another app's text, or creates a history record.
+    var destination: () -> Destination = { .focusedField }
+    private var practice: PracticeField?
+
     private let settings = AppSettings.shared
     private let store = VocabularyStore.standard()
     private let history = HistoryStore.standard()
@@ -36,7 +47,6 @@ final class DictationController {
     private var pendingKeptContext: String?
     /// What the speech model heard, before any refinement, for the history.
     private var pendingRawTranscript: String = ""
-    private var modelReady = false
 
     /// Capture continues this long after release, because people let go of
     /// the key on the last syllable and clip their own final word.
@@ -50,12 +60,9 @@ final class DictationController {
             AIRefiner.prewarm()
         }
         transcription = TranscriptionService { [weak self] status in
-            self?.modelReady = status == .ready
             self?.onModelStatus?(status)
         }
-        Task { [transcription] in
-            await transcription?.warmUp()
-        }
+        retryModel()
 
         recorder.onLevel = { [weak self] level in
             guard let self else { return }
@@ -112,6 +119,16 @@ final class DictationController {
         // and the real spin-up on first recording costs only ~100 ms.
     }
 
+    func retryModel() {
+        Task { [transcription] in
+            await transcription?.warmUp()
+        }
+    }
+
+    func cancelPractice() {
+        if practice != nil { handle(.escapePressed) }
+    }
+
     /// Tries to install the keyboard tap. False means Input Monitoring is
     /// not granted yet; safe to call again later.
     func startHotkey() -> Bool {
@@ -133,6 +150,13 @@ final class DictationController {
     }
 
     private func handle(_ event: DictationEvent) {
+        if event == .triggerPressed && machine.state == .idle {
+            switch destination() {
+            case .disabled: return
+            case .practice(let field): practice = field
+            case .focusedField: practice = nil
+            }
+        }
         let commands = machine.handle(event)
         onStateChange?(machine.state)
         for command in commands {
@@ -151,7 +175,12 @@ final class DictationController {
                 // Read the field before anything is typed: spacing after the
                 // previous dictation and corrections reaching into it need it.
                 // (Not while the previous dictation is still being revised.)
-                if !liveTyper.busy { liveTyper.begin() }
+                if let practice {
+                    practice.clear()
+                    practice.phase = .listening
+                } else if !liveTyper.busy {
+                    liveTyper.begin()
+                }
                 startLivePreview()
             } catch {
                 NSLog("DictationController: mic start failed: %@", "\(error)")
@@ -165,6 +194,7 @@ final class DictationController {
             stopLivePreview()
             let heldSeconds = recordingStartedAt.map { -$0.timeIntervalSinceNow } ?? 0
             recordingStartedAt = nil
+            practice?.phase = .processing
             overlay.show(.processing)
             pipelineTask = Task { [weak self] in
                 // Let the mic run a beat longer so the final word survives.
@@ -266,7 +296,7 @@ final class DictationController {
             var ruleRefined = rules.refineSync(pendingTranscript)
             // "Wait, scratch that." at the start reaches into the text that
             // was already there, before the AI pass sees the dictation alone.
-            if settings.refinementOptions.applySpokenCorrections, liveTyper.isActive {
+            if practice == nil, settings.refinementOptions.applySpokenCorrections, liveTyper.isActive {
                 let placed = LiveTyping.correctAcross(
                     context: liveTyper.context, dictated: ruleRefined)
                 pendingKeptContext = placed.keptContext
@@ -349,6 +379,16 @@ final class DictationController {
 
     private func deliver(_ text: String) {
         stopLivePreview()
+        if let practice {
+            practice.text = text
+            practice.phase = .finished
+            self.practice = nil
+            pendingTranscript = ""
+            pendingRawTranscript = ""
+            overlay.hide()
+            handle(.insertionFinished)
+            return
+        }
         let keptContext = pendingKeptContext ?? liveTyper.context
         pendingKeptContext = nil
         pendingTranscript = ""
@@ -385,7 +425,7 @@ final class DictationController {
     /// comes from transcribing the full recording.
     private func startLivePreview() {
         stopLivePreview()
-        guard settings.typeAsYouSpeak, liveTyper.isActive else { return }
+        guard settings.typeAsYouSpeak, practice != nil || liveTyper.isActive else { return }
         let level = settings.refinementLevel
         let options = settings.refinementOptions
         let rules =
@@ -402,7 +442,7 @@ final class DictationController {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))
                 guard let self, !Task.isCancelled, self.machine.state == .recording,
-                    self.liveTyper.isActive
+                    self.practice != nil || self.liveTyper.isActive
                 else { return }
 
                 let timeline = self.recorder.levelTimeline()
@@ -417,7 +457,10 @@ final class DictationController {
                 // during a pause, without resending anything already typed.
                 guard stream.text != applied else { continue }
                 let text = LivePreview.previewText(heard: stream.text, rules: rules)
-                if await self.liveTyper.update(to: text, applyCorrections: corrections) {
+                if let practice = self.practice {
+                    practice.text = text
+                    applied = stream.text
+                } else if await self.liveTyper.update(to: text, applyCorrections: corrections) {
                     applied = stream.text
                 }
             }
@@ -433,7 +476,14 @@ final class DictationController {
     /// restoring any earlier text a live correction had removed.
     private func revertLiveTyping() {
         pendingKeptContext = nil
-        Task { [liveTyper] in await liveTyper.revert() }
+        if let practice {
+            practice.clear()
+            self.practice = nil
+            pendingTranscript = ""
+            pendingRawTranscript = ""
+        } else {
+            Task { [liveTyper] in await liveTyper.revert() }
+        }
     }
 
     // MARK: - Helpers
