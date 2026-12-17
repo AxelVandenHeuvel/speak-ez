@@ -110,12 +110,17 @@ def verify_image(image, version, shipping):
         else:
             run("hdiutil", "attach", "-readonly", "-noautoopen", "-nobrowse", "-mountpoint", mount, image)
         try:
-            app = mount / "speakEZ.app"
+            name = "speakEZ" if shipping else "speakEZ Dev"
+            app = mount / f"{name}.app"
             require(os.readlink(mount / "Applications") == "/Applications", "Missing Applications link.")
             run("codesign", "--verify", "--strict", "--deep", app)
             info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
             require(info["CFBundleShortVersionString"] == version, "Installer version mismatch.")
-            require(info["CFBundleIdentifier"] == "dev.speakez.SpeakEz", "Unexpected app identity.")
+            identifier = "dev.speakez.SpeakEz" if shipping else "dev.speakez.SpeakEz.dev"
+            scheme = "speakez" if shipping else "speakez-dev"
+            require(info["CFBundleIdentifier"] == identifier and info["CFBundleDisplayName"] == name
+                    and info["CFBundleURLTypes"][0]["CFBundleURLSchemes"] == [scheme],
+                    "Unexpected app identity or command scheme.")
             if shipping:
                 run("xcrun", "stapler", "validate", app)
                 run("spctl", "--assess", "--type", "execute", app)
@@ -180,7 +185,7 @@ def build_release(version, shipping):
         work = Path(tmp)
         staging = work / "artifacts"
         staging.mkdir()
-        app = work / "speakEZ.app"
+        app = work / ("speakEZ.app" if shipping else "speakEZ Dev.app")
         image = staging / "speakEZ.dmg"
         run("./Scripts/bundle.sh", "release", app, env=environment)
         if shipping:

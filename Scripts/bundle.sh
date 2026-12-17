@@ -1,19 +1,14 @@
 #!/bin/bash
 # Builds a local app by default. Scripts/release.sh supplies the signing identity
 # and public update key when creating a distributable build.
-# Usage: Scripts/bundle.sh [debug|release] [output-directory/speakEZ.app]
+# Usage: Scripts/bundle.sh [debug|release] [output-path.app]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 fail() { echo "$*" >&2; exit 1; }
 
 CONF="${1:-release}"
-OUTPUT="${2:-build/speakEZ.app}"
 [[ "$CONF" == debug || "$CONF" == release ]] || fail "Expected debug or release."
-[[ $# -le 2 && "$(basename "$OUTPUT")" == speakEZ.app ]] || fail "Expected an output path ending in speakEZ.app."
-if [[ -e "$OUTPUT" && ! -f "$OUTPUT/Contents/MacOS/speakEZ" ]]; then
-    fail "Refusing to replace a directory that is not a speakEZ build."
-fi
 
 VERSION=$(cat VERSION)
 # Reserve two digits each for minor and patch, so 0.1.10 sorts after 0.1.9.
@@ -29,6 +24,21 @@ if [[ -n "$IDENTITY" || -n "$PUBLIC_KEY" ]]; then
     [[ -n "$IDENTITY" && "$CONF" == release ]] || fail "Update-enabled builds require a release signing identity."
     [[ "$PUBLIC_KEY" =~ ^[A-Za-z0-9+/]{43}=$ ]] || fail "Expected a base64-encoded Sparkle public key."
     [[ "$FEED" =~ ^https://[a-zA-Z0-9.-]+/[^[:space:]]+$ ]] || fail "Sparkle requires an HTTPS appcast URL."
+    NAME="speakEZ"
+    BUNDLE_ID="dev.speakez.SpeakEz"
+    SCHEME="speakez"
+else
+    # A local signing certificate cannot satisfy the release's saved privacy
+    # grants. Give source builds their own entry and URL handler.
+    NAME="speakEZ Dev"
+    BUNDLE_ID="dev.speakez.SpeakEz.dev"
+    SCHEME="speakez-dev"
+fi
+
+OUTPUT="${2:-build/$NAME.app}"
+[[ $# -le 2 && "$(basename "$OUTPUT")" == "$NAME.app" ]] || fail "Expected an output path ending in $NAME.app."
+if [[ -e "$OUTPUT" && ! -f "$OUTPUT/Contents/MacOS/speakEZ" ]]; then
+    fail "Refusing to replace a directory that is not a speakEZ build."
 fi
 
 swift build -c "$CONF" --arch arm64
@@ -38,7 +48,7 @@ BIN_PATH=$(swift build -c "$CONF" --arch arm64 --show-bin-path)
 mkdir -p "$(dirname "$OUTPUT")"
 STAGE=$(mktemp -d "$(dirname "$OUTPUT")/.bundle.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
-APP="$STAGE/speakEZ.app"
+APP="$STAGE/$NAME.app"
 mkdir -p "$APP/Contents/"{MacOS,Frameworks,Resources}
 EXECUTABLE="$APP/Contents/MacOS/speakEZ"
 cp "$BIN_PATH/SpeakEz" "$EXECUTABLE"
@@ -75,11 +85,11 @@ cat > "$PLIST" <<PLIST
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>dev.speakez.SpeakEz</string>
+	<string>${BUNDLE_ID}</string>
 	<key>CFBundleName</key>
-	<string>speakEZ</string>
+	<string>${NAME}</string>
 	<key>CFBundleDisplayName</key>
-	<string>speakEZ</string>
+	<string>${NAME}</string>
 	<key>CFBundleExecutable</key>
 	<string>speakEZ</string>
 	<key>CFBundleIconFile</key>
@@ -98,10 +108,10 @@ cat > "$PLIST" <<PLIST
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>dev.speakez.SpeakEz</string>
+			<string>${BUNDLE_ID}</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>speakez</string>
+				<string>${SCHEME}</string>
 			</array>
 		</dict>
 	</array>

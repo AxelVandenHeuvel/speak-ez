@@ -11,8 +11,8 @@ public enum ExternalCommand: String, CaseIterable, Sendable {
     /// Parses speakez://toggle, speakez://start, etc. Accepts the command
     /// as either the host (speakez://toggle) or the path (speakez:///toggle)
     /// since both forms appear in the wild depending on how tools build URLs.
-    public init?(url: URL) {
-        guard url.scheme?.lowercased() == "speakez" else { return nil }
+    public init?(url: URL, app: AppIdentity = .release) {
+        guard url.scheme?.lowercased() == app.commandScheme else { return nil }
         let name = (url.host ?? url.path.trimmingCharacters(in: ["/"])).lowercased()
         self.init(rawValue: name)
     }

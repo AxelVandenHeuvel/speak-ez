@@ -31,7 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Shortcuts, Stream Decks, and scripts.
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
-            guard let command = ExternalCommand(url: url) else { continue }
+            guard let command = ExternalCommand(url: url, app: AppIdentity.current ?? .release)
+            else { continue }
             controller.handleExternal(command)
         }
     }

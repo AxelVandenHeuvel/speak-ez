@@ -7,7 +7,7 @@ Native Swift, Apple Silicon only, macOS 14+.
 ## Build and test
 
 - This machine has only Command Line Tools, no Xcode. Never use xcodebuild.
-- Build the app bundle: `./Scripts/bundle.sh` (produces `build/speakEZ.app`).
+- Build the app bundle: `./Scripts/bundle.sh` (produces `build/speakEZ Dev.app`).
 - Run unit tests: `./Scripts/test.sh` (never plain `swift test`: CLT needs explicit Testing.framework paths, the script provides them).
 - Tests cover SpeakEzKit only and need no models, ML, or permissions.
 

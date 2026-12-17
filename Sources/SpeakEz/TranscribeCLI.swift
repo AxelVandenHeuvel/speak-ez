@@ -14,7 +14,8 @@ enum TranscribeCLI {
             "--toggle": .toggle, "--start": .start, "--stop": .stop, "--cancel": .cancel,
         ]
         for (flag, command) in flags where CommandLine.arguments.contains(flag) {
-            let url = URL(string: "speakez://\(command.rawValue)")!
+            let app = AppIdentity.current ?? .release
+            let url = URL(string: "\(app.commandScheme)://\(command.rawValue)")!
             let configuration = NSWorkspace.OpenConfiguration()
             NSWorkspace.shared.open(url, configuration: configuration) { _, error in
                 if let error {

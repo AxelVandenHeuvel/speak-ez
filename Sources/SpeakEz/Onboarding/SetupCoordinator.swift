@@ -84,6 +84,14 @@ final class SetupCoordinator: NSObject, NSWindowDelegate {
         refreshPermissions()
     }
 
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        !model.repairing
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        refreshPermissions()
+    }
+
     private func handle(_ action: SetupAction) {
         switch action {
         case .request(let permission):
@@ -102,9 +110,59 @@ final class SetupCoordinator: NSObject, NSWindowDelegate {
             controller.retryModel()
         case .relaunch:
             relaunch()
+        case .repairAccess:
+            Task { await repairAccess() }
         case .close:
             window?.close()
         }
+    }
+
+    private func repairAccess() async {
+        guard let window, !model.repairing, model.requesting == nil else { return }
+        refreshPermissions()
+        let requested = state.repairablePermissions
+        guard !requested.isEmpty else { return }
+
+        let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "speakEZ"
+        let names = requested.map(\.rawValue).joined(separator: " and ")
+        let alert = NSAlert()
+        alert.messageText = "Repair access for \(appName)?"
+        alert.informativeText = """
+            macOS may still be using permissions from an older copy.
+
+            Reset \(names) for \(appName) only. When Setup reopens, choose Allow and approve access in System Settings.
+            """
+        alert.addButton(withTitle: "Reset and Relaunch").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn else { return }
+
+        model.repairing = true
+        defer { model.repairing = false }
+        var failed: [SetupState.Permission] = []
+        var didReset = false
+        for permission in requested {
+            // Grants may have arrived while the sheet was open.
+            refreshPermissions()
+            guard !state.has(permission) else { continue }
+            if await permissions.resetAccess(for: permission) {
+                model.settingsLinks.remove(permission)
+                didReset = true
+            } else {
+                failed.append(permission)
+            }
+        }
+
+        if !failed.isEmpty {
+            let help = NSAlert()
+            help.messageText = "Finish repairing access in System Settings"
+            let panes = failed.map(\.rawValue).joined(separator: " and ")
+            help.informativeText = """
+                In Privacy & Security, open \(panes). Select the old \(appName) entry and click the minus button to remove it. Then add the current copy with the plus button and turn on access.
+                """
+            help.addButton(withTitle: didReset ? "Relaunch speakEZ" : "OK")
+            _ = await help.beginSheetModal(for: window)
+        }
+        if didReset { relaunch() }
     }
 
     func refreshPermissions() {
@@ -138,12 +196,13 @@ final class SetupCoordinator: NSObject, NSWindowDelegate {
     }
 
     private func relaunch() {
-        // Pass the bundle path as an argument, even if the install directory
-        // contains spaces, quotes or other shell characters.
+        // Wait for this instance to quit so open cannot just activate it.
+        // Pass the path and PID as data, never as shell source.
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = [
-            "-c", "sleep 0.5; /usr/bin/open \"$1\"", "relaunch", Bundle.main.bundlePath,
+            "-c", "while kill -0 \"$2\" 2>/dev/null; do /bin/sleep 0.1; done; exec /usr/bin/open \"$1\"",
+            "relaunch", Bundle.main.bundlePath, String(ProcessInfo.processInfo.processIdentifier),
         ]
         do {
             try process.run()

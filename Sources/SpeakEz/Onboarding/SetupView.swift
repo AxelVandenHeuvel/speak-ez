@@ -2,7 +2,7 @@ import SpeakEzKit
 import SwiftUI
 
 private extension Color {
-    static let setupGold = Color(red: 0.94, green: 0.72, blue: 0.23)
+    static let setupGold = Color(.sRGB, red: 227 / 255, green: 197 / 255, blue: 77 / 255)
     static let setupCaption = Color.primary.opacity(0.74)
 }
 
@@ -12,6 +12,7 @@ final class SetupModel {
     var state = SetupState()
     var settingsLinks: Set<SetupState.Permission> = []
     var requesting: SetupState.Permission?
+    var repairing = false
     var showingPractice = false
     var trigger = "Right Option"
     var toggle = false
@@ -37,7 +38,7 @@ final class PracticeField {
 
 enum SetupAction {
     case request(SetupState.Permission)
-    case retryModel, relaunch, close
+    case retryModel, relaunch, repairAccess, close
 }
 
 struct SetupView: View {
@@ -104,19 +105,30 @@ struct SetupView: View {
                 .padding(.top, 20)
             Spacer(minLength: 8)
             HStack {
-                if needsRelaunch {
-                    Button("Relaunch speakEZ") { perform(.relaunch) }
-                        .help("Relaunch if you enabled access but a permission still appears off.")
+                if model.repairing {
+                    ProgressView().controlSize(.small)
+                    Text("Repairing access…")
+                } else if needsRelaunch && !state.repairablePermissions.isEmpty {
+                    Button("Repair access…") { perform(.repairAccess) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                        .help("Use this if a switch is already on and relaunching didn’t help.")
                 } else {
                     Button(state.canPractice ? "Skip practice" : "Set up later") { perform(.close) }
                 }
                 Spacer()
-                Button("Continue") { model.showingPractice = true }
-                    .buttonStyle(SetupButtonStyle())
-                    .disabled(!state.canPractice)
-                    .keyboardShortcut(.defaultAction)
+                if needsRelaunch {
+                    Button("Relaunch speakEZ") { perform(.relaunch) }
+                        .buttonStyle(SetupButtonStyle())
+                } else {
+                    Button("Continue") { model.showingPractice = true }
+                        .buttonStyle(SetupButtonStyle())
+                        .disabled(!state.canPractice)
+                        .keyboardShortcut(.defaultAction)
+                }
             }
             .buttonStyle(.plain)
+            .disabled(model.requesting != nil || model.repairing)
         }
         .padding(.horizontal, 32)
         .padding(.vertical, 24)
@@ -124,7 +136,12 @@ struct SetupView: View {
 
     private var subtitle: String {
         if state.canPractice { return "Everything is ready. Try your shortcut on the next screen." }
-        if needsRelaunch { return "If access is already on in System Settings, relaunch speakEZ." }
+        if needsRelaunch {
+            if state.repairablePermissions.isEmpty {
+                return "Relaunch speakEZ to start listening for your shortcut."
+            }
+            return "Switches already on? Relaunch speakEZ. If you’ve tried that, repair access."
+        }
         if state.permissionsReady { return "You can start dictating once the speech model is ready." }
         return "Enable these permissions to dictate in your Mac apps."
     }
@@ -133,9 +150,7 @@ struct SetupView: View {
     /// before the OS reports that a permission is in effect.
     private var needsRelaunch: Bool {
         if state.permissionsReady && !state.hotkeyActive { return true }
-        return [.inputMonitoring, .accessibility].contains { permission in
-            !state.has(permission) && model.settingsLinks.contains(permission)
-        }
+        return state.repairablePermissions.contains(where: model.settingsLinks.contains)
     }
 
     private func heading(_ title: String, _ subtitle: String) -> some View {
@@ -171,7 +186,7 @@ struct SetupView: View {
                 let action = model.settingsLinks.contains(permission) ? "Open Settings" : "Allow"
                 Button(action) { perform(.request(permission)) }
                     .controlSize(.large)
-                    .disabled(model.requesting != nil)
+                    .disabled(model.requesting != nil || model.repairing)
                     .accessibilityLabel("\(action) for \(permission.rawValue)")
             }
         }

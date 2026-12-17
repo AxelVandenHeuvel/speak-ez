@@ -34,6 +34,7 @@ axelvandenheuvel/tap/speakez
 
 1. In Setup, allow Microphone to record your voice, Input Monitoring to detect the shortcut, and Accessibility to type.
    If you’ve enabled a permission in System Settings and it still appears off, choose **Relaunch speakEZ**.
+   If that doesn’t help after a reinstall, choose **Repair access…** and approve the listed permissions again.
 2. The speech model downloads once (about 1 GB).
    When the permissions and model are ready, click **Continue**.
 3. Hold <kbd>Right Option</kbd> and say “Let’s meet at five, no wait, six.”

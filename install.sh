@@ -7,7 +7,7 @@
 set -eu
 
 REPO="https://github.com/AxelVandenHeuvel/speak-ez.git"
-APP_NAME="speakEZ.app"
+APP_NAME="speakEZ Dev.app"
 
 if [ "$(uname -s)" != "Darwin" ] || [ "$(uname -m)" != "arm64" ]; then
     echo "speakEZ needs an Apple Silicon Mac." >&2
@@ -29,17 +29,13 @@ git clone --quiet --depth 1 "$REPO" "$WORKDIR/speak-ez"
 
 echo "==> Building (first build downloads dependencies, ~2 minutes)"
 cd "$WORKDIR/speak-ez"
-./Scripts/bundle.sh release
-
-echo "==> Installing to /Applications"
-rm -rf "/Applications/$APP_NAME"
-mv "build/$APP_NAME" "/Applications/$APP_NAME"
+./Scripts/bundle.sh release "/Applications/$APP_NAME"
 
 open "/Applications/$APP_NAME"
 
 cat <<'DONE'
 
-speakEZ is installed and running.
+speakEZ Dev is installed and running.
 
   1. Open EZ → Setup… in the menu bar if setup isn't already open.
   2. Allow Microphone, Input Monitoring, and Accessibility.

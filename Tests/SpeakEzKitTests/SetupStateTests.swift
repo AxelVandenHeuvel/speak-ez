@@ -2,6 +2,40 @@ import SpeakEzKit
 import Testing
 
 struct SetupStateTests {
+    @Test func repairOnlyTargetsUnrecognizedKeyboardAndTypingAccess() {
+        var setup = SetupState()
+        setup.granted = [.microphone]
+        setup.speech = .ready
+        #expect(setup.repairablePermissions == [.inputMonitoring, .accessibility])
+        #expect(!setup.canPractice)
+
+        setup.granted.insert(.accessibility)
+        #expect(setup.repairablePermissions == [.inputMonitoring])
+        setup.hotkeyActive = true
+        #expect(setup.repairablePermissions.isEmpty)
+        #expect(setup.canPractice)
+
+        setup.granted.removeAll()
+        #expect(setup.repairablePermissions == [.accessibility])
+        #expect(!setup.canPractice)
+        setup.granted.insert(.accessibility)
+        #expect(setup.repairablePermissions.isEmpty)
+        #expect(!setup.canPractice)
+    }
+
+    @Test func resetsAlwaysNameOneServiceAndTheCurrentApp() {
+        #expect(AppIdentity(rawValue: "") == nil)
+        #expect(AppIdentity(rawValue: "unrelated.app") == nil)
+        for (app, id) in [
+            (AppIdentity.release, "dev.speakez.SpeakEz"),
+            (.development, "dev.speakez.SpeakEz.dev"),
+        ] {
+            #expect(app.resetArguments(for: .microphone) == nil)
+            #expect(app.resetArguments(for: .inputMonitoring) == ["reset", "ListenEvent", id])
+            #expect(app.resetArguments(for: .accessibility) == ["reset", "Accessibility", id])
+        }
+    }
+
     @Test func configuringAnExistingInstallDoesNotInterruptStartup() {
         var setup = SetupState()
         setup.granted = Set(SetupState.Permission.allCases)
@@ -33,6 +67,7 @@ struct SetupStateTests {
         setup.granted = Set(SetupState.Permission.allCases)
         setup.speech = .ready
         #expect(setup.permissionsReady)
+        #expect(setup.repairablePermissions.isEmpty)
         #expect(setup.shouldOpenOnLaunch(resuming: false))
         #expect(!setup.canPractice)
     }

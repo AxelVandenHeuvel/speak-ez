@@ -45,6 +45,12 @@ public struct SetupState: Equatable, Sendable {
         Permission.allCases.allSatisfy(has)
     }
 
+    /// An old signing identity can leave switches on for a different copy.
+    /// Never reset the microphone or interrupt a working shortcut.
+    public var repairablePermissions: [Permission] {
+        [.inputMonitoring, .accessibility].filter { !has($0) }
+    }
+
     public var canPractice: Bool {
         permissionsReady && hotkeyActive && speech == .ready
     }

@@ -3,7 +3,7 @@ import AppKit
 
 let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let size = NSSize(width: 640, height: 396)
-let gold = NSColor(srgbRed: 239 / 255, green: 184 / 255, blue: 59 / 255, alpha: 1)
+let gold = NSColor(srgbRed: 227 / 255, green: 197 / 255, blue: 77 / 255, alpha: 1)
 guard let logo = NSImage(contentsOfFile: "Assets/speakEZ.svg") else {
     fatalError("Cannot read Assets/speakEZ.svg")
 }

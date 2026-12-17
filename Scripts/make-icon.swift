@@ -37,30 +37,16 @@ let top = NSColor(srgbRed: 0.155, green: 0.15, blue: 0.14, alpha: 1)
 let bottom = NSColor(srgbRed: 0.035, green: 0.035, blue: 0.03, alpha: 1)
 NSGradient(starting: bottom, ending: top)!.draw(in: squircle, angle: 90)
 
-let gold = NSGradient(
-    starting: NSColor(srgbRed: 0.82, green: 0.64, blue: 0.34, alpha: 1),
-    ending: NSColor(srgbRed: 0.98, green: 0.87, blue: 0.63, alpha: 1))!
-
-// Keep the fine border inside the tile so the corners remain concentric.
-let margin: CGFloat = 38
-let border = NSBezierPath(
-    roundedRect: rect.insetBy(dx: margin, dy: margin),
-    xRadius: cornerRadius - margin, yRadius: cornerRadius - margin)
-border.lineWidth = 9
-gold.interpolatedColor(atLocation: 0.4).setStroke()
-border.stroke()
-
-// Match the solid letters in the menu bar.
+// Match the solid letters in the menu bar and the gold of the wordmark.
+let gold = NSColor(srgbRed: 227 / 255, green: 197 / 255, blue: 77 / 255, alpha: 1)
 let font = NSFont.systemFont(ofSize: 465, weight: .heavy)
-let text = NSAttributedString(string: "EZ", attributes: [.font: font])
+let text = NSAttributedString(string: "EZ", attributes: [.font: font, .foregroundColor: gold])
 let line = CTLineCreateWithAttributedString(text)
 let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
 let context = graphics.cgContext
 context.saveGState()
 context.textPosition = CGPoint(x: rect.midX - ink.midX, y: rect.midY - ink.midY)
-context.setTextDrawingMode(.clip)
 CTLineDraw(line, context)
-gold.draw(in: rect.insetBy(dx: 0, dy: (rect.height - ink.height) / 2), angle: 90)
 context.restoreGState()
 
 NSGraphicsContext.restoreGraphicsState()

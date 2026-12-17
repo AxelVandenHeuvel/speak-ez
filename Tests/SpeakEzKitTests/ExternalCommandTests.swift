@@ -3,6 +3,14 @@ import Testing
 @testable import SpeakEzKit
 
 @Suite struct ExternalCommandTests {
+    @Test func sourceBuildCommandsStaySeparateFromInstalledCommands() {
+        let dev = URL(string: "speakez-dev://start")!
+        let release = URL(string: "speakez://start")!
+        #expect(ExternalCommand(url: dev, app: .development) == .start)
+        #expect(ExternalCommand(url: release, app: .development) == nil)
+        #expect(ExternalCommand(url: dev, app: .release) == nil)
+    }
+
     @Test func parsesHostForm() {
         #expect(ExternalCommand(url: URL(string: "speakez://toggle")!) == .toggle)
         #expect(ExternalCommand(url: URL(string: "speakez://start")!) == .start)

@@ -11,12 +11,14 @@ From the repository root, run these commands to try an edit.
 
 ```sh
 ./Scripts/bundle.sh debug
-open build/speakEZ.app
+open "build/speakEZ Dev.app"
 ```
 
 The development app stays in `build/` and does not check for updates.
 The installed copy in Applications is left alone.
-The two builds share settings and history, and macOS may grant permissions separately for different signing identities.
+**speakEZ Dev** has its own bundle identifier, permission grants, settings and `speakez-dev://` URLs.
+Both copies use the same speech model, vocabulary and history.
+Keep the production bundle identifier and signing identity stable so upgrades retain access.
 Open **EZ → Setup…** to check access or repeat the dictation trial.
 
 | Change | Where to work |
@@ -28,6 +30,10 @@ Open **EZ → Setup…** to check access or repeat the dictation trial.
 | Download page and demo | [docs/index.html](../docs/index.html) and [docs/site](../docs/site) |
 | Disk image art and icon positions | [Scripts/installer](../Scripts/installer) |
 | Wordmark and app icon | [Assets/speakEZ.svg](../Assets/speakEZ.svg) and [Scripts/make-icon.swift](../Scripts/make-icon.swift) |
+| Website icons and link preview | [docs/site/ez-gold.svg](../docs/site/ez-gold.svg) and [Scripts/make-site-assets.swift](../Scripts/make-site-assets.swift) |
+
+After changing the artwork, run `swift Scripts/make-icon.swift` and `swift Scripts/make-site-assets.swift` from the repository root.
+Commit the generated files alongside their sources.
 
 To try the website locally, run `python3 -m http.server 8080 --bind 127.0.0.1 --directory docs` and open [localhost](http://127.0.0.1:8080).
 GitHub Pages publishes the contents of `docs/` on `main`.

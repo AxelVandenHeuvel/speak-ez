@@ -16,7 +16,8 @@ The Xcode Command Line Tools are enough for a local build.
 For AI cleanup, build with the macOS 26 SDK or later and enable Apple Intelligence on a supported Mac.
 
 To install the latest `main` branch in `/Applications`, review the [installer](../install.sh) and run it in Terminal.
-This replaces any copy of speakEZ already in that folder.
+This installs **speakEZ Dev** alongside the downloaded app and replaces any earlier copy of **speakEZ Dev**.
+Quit speakEZ before starting the development build so only one app listens for your shortcut.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/AxelVandenHeuvel/speak-ez/main/install.sh | sh
@@ -30,9 +31,11 @@ The app stays in `build/` so you can test without replacing your installed copy.
 ```sh
 ./Scripts/test.sh
 ./Scripts/bundle.sh
-open build/speakEZ.app
+open "build/speakEZ Dev.app"
 ```
 
+Grant access to **speakEZ Dev** separately in System Settings.
+Use `speakez-dev://toggle` to test commands with this build.
 The unit tests need no microphone, model downloads, or macOS permission grants.
 The integration test transcribes a [fixture recording](../Tests/Fixtures/fixture.wav) with the real speech model.
 It downloads about 1 GB on the first run.
@@ -51,7 +54,7 @@ The demo sends keystrokes to the focused field and can print its contents.
 
 ```sh
 clip=Tests/Fixtures/fixture.wav
-open -n build/speakEZ.app \
+open -n "build/speakEZ Dev.app" \
   --args --preview-demo "$PWD/$clip"
 ```
 

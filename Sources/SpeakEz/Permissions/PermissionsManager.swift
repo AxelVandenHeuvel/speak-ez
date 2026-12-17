@@ -55,6 +55,26 @@ final class PermissionsManager {
         }
     }
 
+    /// Forget only this copy's saved decision. macOS still requires the
+    /// user to grant access again. Never invoke tccutil without a bundle ID.
+    func resetAccess(for permission: SetupState.Permission) async -> Bool {
+        guard let arguments = AppIdentity.current?.resetArguments(for: permission)
+        else { return false }
+
+        return await Task.detached {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            process.arguments = arguments
+            do {
+                try process.run()
+                process.waitUntilExit()
+                return process.terminationReason == .exit && process.terminationStatus == 0
+            } catch {
+                return false
+            }
+        }.value
+    }
+
     func openSettings(for permission: SetupState.Permission) {
         let anchor = switch permission {
         case .microphone: "Privacy_Microphone"

@@ -1,7 +1,7 @@
 :root {
   color-scheme: dark;
   --black: #0b0b0b;
-  --gold: #efb83b;
+  --gold: #e3c54d;
   --body: #c4c4c4;
   --paper: #f5f5f6;
   --line: #323232;
@@ -104,8 +104,8 @@ p {
   border-radius: .65rem;
   justify-content: center;
 }
-.download:hover { background: #ffcf61; color: var(--black); }
-.download:active { background: #df9d1f; }
+.download:hover { background: #f1d971; color: var(--black); }
+.download:active { background: #cdb040; }
 .requirements {
   margin-top: 1.125rem;
   color: #ababab;
@@ -185,7 +185,7 @@ video {
   height: auto;
 }
 .player button:hover { fill: #333; color: var(--gold); }
-.player :focus-visible { outline-color: #856000; }
+.player :focus-visible { outline-color: #77610e; }
 
 .info + .info, footer { border-top: 1px solid var(--line); }
 ol {
