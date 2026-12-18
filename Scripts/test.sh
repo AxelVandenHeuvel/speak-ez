@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the SpeakEzKit unit tests.
+# Runs the app and SpeakEzKit unit tests.
 #
 # With a full Xcode toolchain (CI, most contributor machines) plain
 # `swift test` works. With Command Line Tools only, Testing.framework lives

@@ -32,5 +32,9 @@ let package = Package(
             name: "SpeakEzKitTests",
             dependencies: ["SpeakEzKit"]
         ),
+        .testTarget(
+            name: "SpeakEzTests",
+            dependencies: ["SpeakEz", "SpeakEzKit"]
+        ),
     ]
 )

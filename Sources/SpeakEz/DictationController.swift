@@ -168,8 +168,8 @@ final class DictationController {
         switch command {
         case .startRecording:
             do {
-                try recorder.start()
                 recordingStartedAt = Date()
+                try recorder.start()
                 overlay.show(.recording)
                 startMaxDurationTimer()
                 // Read the field before anything is typed: spacing after the
@@ -184,7 +184,7 @@ final class DictationController {
                 startLivePreview()
             } catch {
                 NSLog("DictationController: mic start failed: %@", "\(error)")
-                handle(.failed(reason: "Could not start the microphone"))
+                handle(.failed(reason: "Mic unavailable. Check Sound → Input."))
             }
 
         case .stopRecordingThenTranscribe:
@@ -194,35 +194,35 @@ final class DictationController {
             stopLivePreview()
             let heldSeconds = recordingStartedAt.map { -$0.timeIntervalSinceNow } ?? 0
             recordingStartedAt = nil
-            practice?.phase = .processing
-            overlay.show(.processing)
             pipelineTask = Task { [weak self] in
                 // Let the mic run a beat longer so the final word survives.
                 try? await Task.sleep(for: Self.releaseGrace)
-                guard let self else { return }
-                guard !Task.isCancelled else {
-                    self.recorder.discard()
+                guard let self, !Task.isCancelled else { return }
+                let segments = self.recorder.stop()
+                let timeline = self.recorder.levelTimeline()
+                guard !segments.isEmpty else {
+                    NSLog("DictationController: no microphone buffers in %.1fs", heldSeconds)
+                    self.handle(.failed(reason: "No mic audio. Check Sound → Input."))
                     return
                 }
-                let segments = self.recorder.stop()
                 // Holding the key without saying anything: the model would
                 // invent words for the room noise.
-                guard PreviewStream.containsSpeech(self.recorder.levelTimeline().levels) else {
+                guard PreviewStream.containsSpeech(timeline.levels) else {
                     NSLog("DictationController: no speech in %.1fs, nothing to insert", heldSeconds)
-                    await self.runTranscription([])
+                    self.handle(.failed(reason: "Didn't catch anything"))
                     return
                 }
-                let capturedSeconds = segments.reduce(0.0) {
-                    $0 + Double($1.samples.count) / $1.sampleRate
-                }
+                self.practice?.phase = .processing
+                self.overlay.show(.processing)
                 // If captured audio is much shorter than the hold, capture
                 // died somewhere; this line is the tell in bug reports.
                 NSLog(
-                    "DictationController: held %.1fs, captured %.1fs in %d segment(s)",
-                    heldSeconds, capturedSeconds, segments.count)
+                    "DictationController: held %.1fs, captured %.1fs in %d segment(s) at %@ Hz",
+                    heldSeconds, timeline.captured, segments.count,
+                    segments.map { String(format: "%.0f", $0.sampleRate) }.joined(separator: ", "))
                 // Long recordings are cut inside pauses, one model pass each.
                 let cuts = PreviewStream.finalCuts(
-                    levels: self.recorder.levelTimeline().levels, duration: capturedSeconds)
+                    levels: timeline.levels, duration: timeline.captured)
                 await self.runTranscription(segments, cuts: cuts)
             }
 
@@ -247,6 +247,9 @@ final class DictationController {
             revertLiveTyping()
             pipelineTask?.cancel()
             pipelineTask = nil
+            // Stop synchronously. A cancelled grace-period task may wake up
+            // after the next press and must never discard that recording.
+            recorder.discard()
             overlay.hide()
 
         case .reportError(let message):
@@ -268,12 +271,7 @@ final class DictationController {
             let text = try await transcription.transcribe(segments, cuts: cuts)
             guard !Task.isCancelled, machine.state == .processing else { return }
             if text.isEmpty {
-                stopLivePreview()
-                revertLiveTyping()
-                machine.handle(.failed(reason: ""))
-                onStateChange?(machine.state)
-                overlay.show(.error("Didn't catch anything"))
-                hideOverlaySoon()
+                handle(.failed(reason: "Didn't catch anything"))
                 return
             }
             pendingTranscript = text
