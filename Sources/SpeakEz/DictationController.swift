@@ -37,10 +37,18 @@ final class DictationController {
 
     private var interpreter = TriggerInterpreter()
     private var recordingStartedAt: Date?
+    /// Never opt an in-progress recording into cleanup. Turning it off
+    /// takes effect immediately, including while the model is running.
+    private var refinement: RefinementLevel = .off
+    private var fixCapitalization: Bool {
+        refinement != .off && settings.refinementOptions.fixCapitalization
+    }
 
     private var maxDurationTimer: Timer?
     private var pipelineTask: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
+    /// Only a raw preview can be finalized without rewriting earlier words.
+    private var rawPreview = PreviewStream()
     private var pendingTranscript: String = ""
     /// The part of the text before the cursor that survives spoken
     /// corrections reaching back into it ("Wait, scratch that.").
@@ -65,7 +73,7 @@ final class DictationController {
         retryModel()
 
         recorder.onLevel = { [weak self] level in
-            guard let self else { return }
+            guard let self, self.overlay.model.phase == .recording else { return }
             // Light smoothing so the meter does not flicker.
             let smoothed = self.overlay.model.level * 0.6 + level * 0.4
             self.overlay.model.level = smoothed
@@ -168,6 +176,7 @@ final class DictationController {
         switch command {
         case .startRecording:
             do {
+                refinement = settings.refinementLevel
                 recordingStartedAt = Date()
                 try recorder.start()
                 overlay.show(.recording)
@@ -189,9 +198,9 @@ final class DictationController {
 
         case .stopRecordingThenTranscribe:
             stopMaxDurationTimer()
-            // The live text stays up while transcribing, so there is no
-            // blank gap before the final text lands.
+            let preview = rawPreview
             stopLivePreview()
+            if refinement == .off { overlay.hide() }
             let heldSeconds = recordingStartedAt.map { -$0.timeIntervalSinceNow } ?? 0
             recordingStartedAt = nil
             pipelineTask = Task { [weak self] in
@@ -207,23 +216,22 @@ final class DictationController {
                 }
                 // Holding the key without saying anything: the model would
                 // invent words for the room noise.
-                guard PreviewStream.containsSpeech(timeline.levels) else {
+                guard !preview.text.isEmpty || PreviewStream.containsSpeech(timeline.levels) else {
                     NSLog("DictationController: no speech in %.1fs, nothing to insert", heldSeconds)
                     self.handle(.failed(reason: "Didn't catch anything"))
                     return
                 }
                 self.practice?.phase = .processing
-                self.overlay.show(.processing)
+                if self.overlay.model.phase == .recording {
+                    self.overlay.show(.afterRecording(refinement: self.refinement))
+                }
                 // If captured audio is much shorter than the hold, capture
                 // died somewhere; this line is the tell in bug reports.
                 NSLog(
                     "DictationController: held %.1fs, captured %.1fs in %d segment(s) at %@ Hz",
                     heldSeconds, timeline.captured, segments.count,
                     segments.map { String(format: "%.0f", $0.sampleRate) }.joined(separator: ", "))
-                // Long recordings are cut inside pauses, one model pass each.
-                let cuts = PreviewStream.finalCuts(
-                    levels: timeline.levels, duration: timeline.captured)
-                await self.runTranscription(segments, cuts: cuts)
+                await self.runTranscription(segments, timeline: timeline, preview: preview)
             }
 
         case .refineTranscript:
@@ -266,9 +274,28 @@ final class DictationController {
 
     // MARK: - Pipeline steps
 
-    private func runTranscription(_ segments: [AudioSegment], cuts: [Double] = []) async {
+    private func runTranscription(
+        _ segments: [AudioSegment],
+        timeline: (levels: [PreviewStream.LevelChunk], captured: Double),
+        preview: PreviewStream
+    ) async {
         do {
-            let text = try await transcription.transcribe(segments, cuts: cuts)
+            let text: String
+            switch preview.rawCompletion(levels: timeline.levels, duration: timeline.captured) {
+            case .complete(let confirmed):
+                text = confirmed
+            case .tail(let pass):
+                let audio = AudioSegment.slice(segments, from: pass.from, to: pass.to)
+                let heard = await transcription.preview(audio)
+                text = preview.appendingTail(heard ?? [], for: pass)
+            case .fullRecording:
+                // Short holds, dictation without a preview, and cleanup modes
+                // still need the full recording, split at pauses for long holds.
+                let cuts = PreviewStream.finalCuts(
+                    levels: timeline.levels, duration: timeline.captured)
+                text = try await transcription.transcribe(
+                    segments, cuts: cuts, fixCapitalization: fixCapitalization)
+            }
             guard !Task.isCancelled, machine.state == .processing else { return }
             if text.isEmpty {
                 handle(.failed(reason: "Didn't catch anything"))
@@ -276,7 +303,7 @@ final class DictationController {
             }
             pendingTranscript = text
             pendingRawTranscript = text
-            handle(.transcriptReady)
+            handle(.transcriptReady(refinement: refinement))
         } catch {
             guard !Task.isCancelled else { return }
             handle(.failed(reason: error.localizedDescription))
@@ -284,9 +311,8 @@ final class DictationController {
     }
 
     private func runRefinement() async {
-        guard machine.state == .processing else { return }
-        let level = settings.refinementLevel
-        if level != .off {
+        guard !Task.isCancelled, machine.state == .processing else { return }
+        if refinement != .off {
             let vocabulary = store.loadVocabulary()
             let rules = RulesRefiner(
                 lexicon: store.loadFillers(), vocabulary: vocabulary,
@@ -302,11 +328,12 @@ final class DictationController {
             }
             pendingTranscript = ruleRefined
 
-            if level == .ai, !ruleRefined.isEmpty {
+            if refinement == .ai, !ruleRefined.isEmpty {
                 let terms = vocabulary.filter(\.enabled).map(\.text)
                 if let polished = await AIRefiner.refine(
                     ruleRefined, vocabulary: terms,
-                    applyCorrections: settings.refinementOptions.applySpokenCorrections)
+                    applyCorrections: settings.refinementOptions.applySpokenCorrections),
+                    refinement == .ai
                 {
                     guard !Task.isCancelled, machine.state == .processing else { return }
                     // The model never sees the vocabulary, so re-apply it to
@@ -319,7 +346,22 @@ final class DictationController {
             }
         }
         guard !Task.isCancelled, machine.state == .processing else { return }
+        if refinement == .off {
+            pendingTranscript = pendingRawTranscript
+            pendingKeptContext = nil
+        }
         handle(.refinementFinished)
+    }
+
+    func applyRefinement(_ level: RefinementLevel) {
+        settings.refinementLevel = level
+        if level == .ai { AIRefiner.prewarm() }
+        if level == .off || (level == .basic && refinement == .ai) {
+            refinement = level
+        }
+        if level == .off, overlay.model.phase == .processing {
+            overlay.hide()
+        }
     }
 
     /// Called when the user changes the trigger key in the menu or settings.
@@ -394,7 +436,9 @@ final class DictationController {
             guard let self else { return }
             // A detached field may already contain the preview. Always let
             // the same session decide whether any insertion is still safe.
-            let outcome = await self.liveTyper.finish(keptContext: keptContext, final: text)
+            let outcome = await self.liveTyper.finish(
+                keptContext: keptContext, final: text, fixCapitalization: self.fixCapitalization,
+                appendOnly: self.refinement == .off)
             self.overlay.hide()
             switch outcome {
             case .inserted, .unconfirmed:
@@ -419,20 +463,19 @@ final class DictationController {
 
     /// While recording, transcribes what is being said (see `PreviewStream`)
     /// and types it into the field as it goes, so the field grows and wraps
-    /// as it will with the final text. Preview only: the final text always
-    /// comes from transcribing the full recording.
+    /// as it will with the final text. Keep the timing of confirmed raw
+    /// words so releasing the trigger only adds the missing ending.
     private func startLivePreview() {
         stopLivePreview()
         guard settings.typeAsYouSpeak, practice != nil || liveTyper.isActive else { return }
-        let level = settings.refinementLevel
+        let raw = refinement == .off
         let options = settings.refinementOptions
         let rules =
-            level == .off
+            refinement == .off
             ? nil
             : RulesRefiner(
                 lexicon: store.loadFillers(), vocabulary: store.loadVocabulary(),
                 options: options)
-        let corrections = level != .off && options.applySpokenCorrections
 
         previewTask = Task { [weak self] in
             var stream = PreviewStream()
@@ -444,21 +487,32 @@ final class DictationController {
                 else { return }
 
                 let timeline = self.recorder.levelTimeline()
-                if let pass = stream.nextPass(levels: timeline.levels, now: timeline.captured) {
+                let pass = stream.nextPass(levels: timeline.levels, now: timeline.captured)
+                if let pass {
                     let audio = self.recorder.audio(from: pass.from, to: pass.to)
                     guard let heard = await self.transcription.preview(audio),
                         !Task.isCancelled, self.machine.state == .recording
                     else { continue }
-                    stream.received(words: heard, for: pass)
+                    stream.received(words: heard, for: pass, fixCapitalization: self.fixCapitalization)
+                }
+                // Capture the last actual pass, even if the editor hasn't
+                // caught up yet. An idle tick can reset the stream's window
+                // and discard an unconfirmed word we may need on release.
+                if raw, pass != nil || stream.text != self.rawPreview.text {
+                    self.rawPreview = stream
                 }
                 // A busy editor may skip a change. Retry the latest text even
                 // during a pause, without resending anything already typed.
                 guard stream.text != applied else { continue }
-                let text = LivePreview.previewText(heard: stream.text, rules: rules)
+                let cleanup = self.refinement != .off
+                let text = LivePreview.previewText(heard: stream.text, rules: cleanup ? rules : nil)
                 if let practice = self.practice {
                     practice.text = text
                     applied = stream.text
-                } else if await self.liveTyper.update(to: text, applyCorrections: corrections) {
+                } else if await self.liveTyper.update(
+                    to: text, applyCorrections: cleanup && options.applySpokenCorrections,
+                    fixCapitalization: self.fixCapitalization)
+                {
                     applied = stream.text
                 }
             }
@@ -468,6 +522,7 @@ final class DictationController {
     private func stopLivePreview() {
         previewTask?.cancel()
         previewTask = nil
+        rawPreview = PreviewStream()
     }
 
     /// Takes live-typed text back out (dictation cancelled or empty),

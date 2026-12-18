@@ -330,10 +330,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let raw = sender.representedObject as? String,
             let level = RefinementLevel(rawValue: raw)
         else { return }
-        settings.refinementLevel = level
-        if level == .ai {
-            AIRefiner.prewarm()
-        }
+        controller.applyRefinement(level)
     }
 
     @objc private func selectPresetTrigger(_ sender: NSMenuItem) {

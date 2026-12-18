@@ -1,4 +1,5 @@
 import Testing
+
 @testable import SpeakEzKit
 
 @Suite struct PreviewStreamTests {
@@ -92,7 +93,8 @@ import Testing
         }
     }
 
-    @Test func longSilencesSkipQuietAudioAndNeverCommitARawGuess() throws {
+    @Test(arguments: [true, false])
+    func longSilencesSkipQuietAudioAndNeverCommitARawGuess(fixCapitalization: Bool) throws {
         var stream = PreviewStream()
         let speech = [0.2...1.5, 40.1...41.0]
         stream.received(words: words("Hello there"), for: pass(1))
@@ -105,11 +107,12 @@ import Testing
         #expect(stream.text == "Hello there")
         let resumed = try next(&stream, at: 40.6, speech: speech)
         #expect(resumed.from > 39 && resumed.from < 40.1)
-        stream.received(words: words("And then we ship"), for: resumed)
+        stream.received(words: words("And then we ship"), for: resumed, fixCapitalization: fixCapitalization)
         stream.received(words: words("Stale result"), for: again)
         let last = try next(&stream, at: 41.4, speech: speech)
-        stream.received(words: words("And then we ship"), for: last)
-        #expect(stream.text == "Hello there and then we ship")
+        stream.received(words: words("And then we ship"), for: last, fixCapitalization: fixCapitalization)
+        let expected = fixCapitalization ? "Hello there and then we ship" : "Hello there And then we ship"
+        #expect(stream.text == expected)
     }
 
     @Test func aFinishedSentenceKeepsTheNextCapital() throws {
@@ -220,10 +223,11 @@ import Testing
             stream.received(words: words(heard), for: pass(Double(i + 1)))
             history.append(stream.text)
         }
-        #expect(history == [
-            "", "Hey", "Hey team", "Hey team", "Hey team, quick update on",
-            "Hey team, quick update on the", "Hey team, quick update on the",
-        ])
+        #expect(
+            history == [
+                "", "Hey", "Hey team", "Hey team", "Hey team, quick update on",
+                "Hey team, quick update on the", "Hey team, quick update on the",
+            ])
     }
 
     @Test func aPauseCannotRewriteOrTruncateWhatWasShown() {
@@ -296,22 +300,33 @@ import Testing
 
     // MARK: - Seams between final pieces
 
+    @Test func rawTranscriptionPreservesCaseAcrossAudioWindows() {
+        #expect(PreviewStream.joined("Call", "Alice", fixCapitalization: false) == "Call Alice")
+        #expect(
+            PreviewStream.joiningPiece(
+                "Alice.", after: "Call", heardBefore: "called", fixCapitalization: false) == "Call Alice.")
+        #expect(PreviewStream.joined("Call", "Again") == "Call again")
+    }
+
     @Test func theLaterPassDecidesSeamPunctuation() {
         // One pass ended its piece "case." while the next, which heard that
         // word too, wrote "case, since": the next pass decides both sides.
-        #expect(PreviewStream.joiningPiece(
-            "since it's tray mounted.", after: "Separate it from the case.", heardBefore: "case,")
-            == "Separate it from the case, since it's tray mounted.")
-        #expect(PreviewStream.joiningPiece(
-            "Then I lube it.", after: "Tape the PCB", heardBefore: "PCB.")
-            == "Tape the PCB. Then I lube it.")
+        #expect(
+            PreviewStream.joiningPiece(
+                "since it's tray mounted.", after: "Separate it from the case.", heardBefore: "case,")
+                == "Separate it from the case, since it's tray mounted.")
+        #expect(
+            PreviewStream.joiningPiece(
+                "Then I lube it.", after: "Tape the PCB", heardBefore: "PCB.")
+                == "Tape the PCB. Then I lube it.")
     }
 
     @Test func aDifferentWordBeforeTheCutChangesNothing() {
         // The passes heard the last word differently: keep the plain join.
-        #expect(PreviewStream.joiningPiece(
-            "that I want", after: "the keyboard mods.", heardBefore: "nods,")
-            == "the keyboard mods. that I want")
+        #expect(
+            PreviewStream.joiningPiece(
+                "that I want", after: "the keyboard mods.", heardBefore: "nods,")
+                == "the keyboard mods. that I want")
         #expect(PreviewStream.joiningPiece("Hello.", after: "", heardBefore: "x") == "Hello.")
     }
 }

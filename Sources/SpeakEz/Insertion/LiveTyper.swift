@@ -101,7 +101,7 @@ final class LiveTyper {
     /// True only when this preview landed. If an editor was busy, the
     /// caller can try the latest version again on the next tick.
     @discardableResult
-    func update(to live: String, applyCorrections: Bool) async -> Bool {
+    func update(to live: String, applyCorrections: Bool, fixCapitalization: Bool = true) async -> Bool {
         await serially {
             guard self.attached, !self.busy else { return false }
             let placed =
@@ -113,7 +113,7 @@ final class LiveTyper {
                 + LiveTyping.typeable(
                     LiveTyping.joining(
                         placed.dictated, after: placed.keptContext,
-                        fallbackSpacing: self.spacing.fallback))
+                        fallbackSpacing: self.spacing.fallback, fixCapitalization: fixCapitalization))
             guard desired != self.current else { return true }
             guard self.fieldIsIntact() else { return false }
             return await self.revise(to: desired)
@@ -137,7 +137,9 @@ final class LiveTyper {
 
     /// Resolve the final action once, after any in-flight preview has
     /// landed. Pasting is only an initial insertion, never error recovery.
-    func finish(keptContext: String, final: String) async -> InsertionOutcome {
+    func finish(
+        keptContext: String, final: String, fixCapitalization: Bool = true, appendOnly: Bool = false
+    ) async -> InsertionOutcome {
         busy = true
         defer {
             busy = false
@@ -158,7 +160,8 @@ final class LiveTyper {
         let action = LiveTyping.finalAction(
             context: context, keptContext: keptContext, final: final,
             sentEdit: sentEdit, fieldIntact: intact,
-            fallbackSpacing: spacing.fallback)
+            fallbackSpacing: spacing.fallback, fixCapitalization: fixCapitalization,
+            appendOnlyFrom: appendOnly ? current : nil)
         let outcome: InsertionOutcome
         switch action {
         case .paste(let text):
@@ -418,7 +421,8 @@ final class LiveTyper {
         guard LiveTyping.fieldShowsTyped(before, typed: expected) else {
             let a = Array(before.utf16)
             let b = Array(expected.utf16)
-            let differs = zip(a, b).enumerated().first { $0.element.0 != $0.element.1 }?.offset
+            let differs =
+                zip(a, b).enumerated().first { $0.element.0 != $0.element.1 }?.offset
                 ?? min(a.count, b.count)
             return "the text before the caret differs from character \(differs) of \(length)"
         }
@@ -515,8 +519,9 @@ final class LiveTyper {
 
     private static func characterCount(_ element: AXUIElement) -> Int? {
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(
-            element, kAXNumberOfCharactersAttribute as CFString, &value) == .success
+        guard
+            AXUIElementCopyAttributeValue(
+                element, kAXNumberOfCharactersAttribute as CFString, &value) == .success
         else { return nil }
         return value as? Int
     }

@@ -17,14 +17,21 @@ public enum LiveTyping {
     /// stopped acknowledging keystrokes, it may have accepted them.
     public static func finalAction(
         context: String, keptContext: String, final: String,
-        sentEdit: Bool, fieldIntact: Bool, fallbackSpacing: Spacing? = nil
+        sentEdit: Bool, fieldIntact: Bool, fallbackSpacing: Spacing? = nil,
+        fixCapitalization: Bool = true, appendOnlyFrom: String? = nil
     ) -> FinalAction {
         // A short recording may have no preview at all. It still belongs
         // to the field where recording started.
         guard fieldIntact else { return .leaveAlone }
-        let spaced = joining(final, after: keptContext, fallbackSpacing: fallbackSpacing)
+        let spaced = joining(
+            final, after: keptContext, fallbackSpacing: fallbackSpacing,
+            fixCapitalization: fixCapitalization)
         if !sentEdit, keptContext == context { return .paste(spaced) }
-        return .revise(keptContext + spaced)
+        let desired = keptContext + spaced
+        // Raw mode never backspaces through a preview. If the editor
+        // diverged, keep the complete result in History instead.
+        if let appendOnlyFrom, !desired.hasPrefix(appendOnlyFrom) { return .leaveAlone }
+        return .revise(desired)
     }
 
     /// How to turn the text already typed into the desired text.
@@ -181,7 +188,8 @@ public enum LiveTyping {
 
         public init?(after text: String) {
             guard let last = text.last, !last.isWhitespace else { return nil }
-            self = last.isLetter || last.isNumber || last == "," || last == ";"
+            self =
+                last.isLetter || last.isNumber || last == "," || last == ";"
                 ? .continuation : .newSentence
         }
     }
@@ -219,14 +227,18 @@ public enum LiveTyping {
 
     /// `text` as it should continue `context`: a space when it would
     /// otherwise run into the previous word or sentence ("later.We'd"), and
-    /// no sentence-start capital when it continues an unfinished sentence.
+    /// optionally lowercasing the start of a continuation. Spacing still
+    /// works when the speaker wants the original capitalization.
     public static func joining(
-        _ text: String, after context: String, fallbackSpacing: Spacing? = nil
+        _ text: String, after context: String, fallbackSpacing: Spacing? = nil,
+        fixCapitalization: Bool = true
     ) -> String {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let spacing = context.isEmpty ? fallbackSpacing : Spacing(after: context)
         guard !text.isEmpty, let spacing else { return text }
-        let body = spacing == .continuation ? LivePreview.lowercasingSentenceStart(text) : text
+        let body =
+            fixCapitalization && spacing == .continuation
+            ? LivePreview.lowercasingSentenceStart(text) : text
         let attachesToPrevious = text.first.map { ".,;:!?)]}%".contains($0) } ?? false
         return attachesToPrevious ? body : " " + body
     }
@@ -257,13 +269,14 @@ public enum LiveTyping {
     /// length): smart quotes turn "I'll" into "I’ll", and some fields store
     /// spaces as no-break spaces.
     private static func normalized(_ text: String) -> String {
-        String(text.map { character -> Character in
-            switch character {
-            case "\u{00A0}": return " "
-            case "\u{2018}", "\u{2019}": return "'"
-            case "\u{201C}", "\u{201D}": return "\""
-            default: return character
-            }
-        })
+        String(
+            text.map { character -> Character in
+                switch character {
+                case "\u{00A0}": return " "
+                case "\u{2018}", "\u{2019}": return "'"
+                case "\u{201C}", "\u{201D}": return "\""
+                default: return character
+                }
+            })
     }
 }

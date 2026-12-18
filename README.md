@@ -54,7 +54,9 @@ Local source builds stay under your control and never install updates.
 
 Your words appear at the cursor as you speak.
 speakEZ checks each word against earlier guesses so the text stays steady when you pause.
-When you release the key, it transcribes the whole recording again and cleans up the draft in place.
+With **Refinement → Off**, releasing the key keeps the words on screen and adds only the unfinished ending or punctuation.
+If no words appeared yet, speakEZ transcribes the recording after you let go.
+With **Basic** or **AI**, it transcribes the whole recording again and cleans up the draft in place.
 
 Say **“scratch that”** to take back a sentence.
 If the editor lets speakEZ read the text before the cursor, you can even undo a sentence from a previous dictation.
@@ -78,7 +80,7 @@ If the editor lets speakEZ read the text before the cursor, you can even undo a 
 
 Choose a level under **Refinement** in the menu bar.
 
-- **Off** keeps the raw transcript.
+- **Off** skips cleanup and dismisses the recording indicator when you release the key.
 - **Basic** is the default.
   It removes fillers and stutters, tidies punctuation, applies your vocabulary, and handles corrections to numbers, weekdays, and months.
 - **AI** adds grammar fixes, sentence breaks, and corrections like “send it to Anna, I mean Maria.”

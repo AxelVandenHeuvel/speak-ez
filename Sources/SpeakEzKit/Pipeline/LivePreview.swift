@@ -2,8 +2,7 @@ import Foundation
 
 /// Pure helpers for the live text typed while the user is still talking.
 /// What gets transcribed when is decided by `PreviewStream`; how it lands in
-/// the field by `LiveTyping`. It is a preview only: the final text always
-/// comes from transcribing the full recording.
+/// the field by `LiveTyping`. Raw dictation keeps confirmed words on release.
 public enum LivePreview {
     /// Turns what the preview heard into the text to show: the same rules
     /// cleanup the final text gets (when cleanup is on).

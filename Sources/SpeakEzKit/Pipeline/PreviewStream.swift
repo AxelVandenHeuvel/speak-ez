@@ -56,6 +56,7 @@ public struct PreviewStream: Sendable {
     private var windowStart = 0.0
     private var transcribedThrough = 0.0
     private var needsConfirmation = false
+    private var reachedSpeechEnd = false
 
     static let minimumNewAudio = 0.25
     static let trailingAudio = 0.3
@@ -101,9 +102,8 @@ public struct PreviewStream: Sendable {
 
     /// The recognizer can change an early word on every pass. Compare only
     /// words after the last one shown, so that disagreement cannot erase the
-    /// text or block the rest of the sentence. The final transcript on key
-    /// release gets to revise the whole thing.
-    public mutating func received(words: [HeardWord], for pass: Pass) {
+    /// text or block the rest of the sentence.
+    public mutating func received(words: [HeardWord], for pass: Pass, fixCapitalization: Bool = true) {
         guard pass.from == windowStart, pass.to > transcribedThrough else { return }
         // Ignore completions timed inside the silence the decoder appends.
         let words = words.filter { $0.start < pass.to - pass.from && !$0.text.isEmpty }
@@ -129,7 +129,7 @@ public struct PreviewStream: Sendable {
             if let before, before.key == lastShown?.key {
                 text += before.trailingPunctuation + " " + addition
             } else {
-                text = Self.join(text, addition)
+                text = Self.joined(text, addition, fixCapitalization: fixCapitalization)
             }
             shownCount = offset + count
             var last = words[shownCount - 1]
@@ -143,6 +143,7 @@ public struct PreviewStream: Sendable {
         // more look. Never flush a single guess (or loop on room noise).
         let firstQuietPass = pass.hearsSpeechEnd && !needsConfirmation
         needsConfirmation = firstQuietPass && (!pending.isEmpty || words.isEmpty)
+        reachedSpeechEnd = pass.hearsSpeechEnd && pending.isEmpty && !words.isEmpty
         transcribedThrough = pass.to
 
         // Roll the audio window, retaining context on both sides of the
@@ -155,6 +156,40 @@ public struct PreviewStream: Sendable {
                 windowStart = pass.to - Self.contextDuration
             }
         }
+    }
+
+    /// With cleanup off, words already shown belong to the user. Only
+    /// recognize the outstanding end, with the same context as the preview.
+    public enum Completion: Equatable, Sendable {
+        case fullRecording
+        case complete(String)
+        case tail(Pass)
+    }
+
+    public func rawCompletion(levels: [LevelChunk], duration: Double) -> Completion {
+        guard !text.isEmpty else { return .fullRecording }
+        let threshold = min(Self.speechThreshold(levels), -40)
+        let resumed = levels.contains { $0.end > transcribedThrough && $0.decibels >= threshold }
+        if reachedSpeechEnd && !resumed {
+            return .complete(text + (lastShown?.trailingPunctuation ?? ""))
+        }
+        return .tail(Pass(from: windowStart, to: duration, hearsSpeechEnd: true))
+    }
+
+    /// Use timestamps to skip the audio already typed, even when the
+    /// recognizer has changed its mind about an earlier word.
+    public func appendingTail(_ heard: [HeardWord], for pass: Pass) -> String {
+        guard pass.from == windowStart, pass.to >= transcribedThrough else { return text }
+        let words = heard.filter { $0.start < pass.to - pass.from && !$0.text.isEmpty }
+        let offset = firstNewWord(in: words)
+        let suffix = words.dropFirst(offset).map(\.text).joined(separator: " ")
+        let punctuation: String
+        if offset > 0, words[offset - 1].key == lastShown?.key {
+            punctuation = words[offset - 1].trailingPunctuation
+        } else {
+            punctuation = suffix.isEmpty ? lastShown?.trailingPunctuation ?? "" : ""
+        }
+        return text + punctuation + (suffix.isEmpty ? "" : " " + suffix)
     }
 
     /// Match the last visible word near its original time. Word endings
@@ -188,18 +223,25 @@ public struct PreviewStream: Sendable {
     /// the end of `head`, its punctuation replaces the head's. That way one
     /// pass decides both sides of the seam ("case, since" rather than one
     /// pass's "case." meeting another's "since").
-    public static func joiningPiece(_ piece: String, after head: String, heardBefore: String?)
+    public static func joiningPiece(
+        _ piece: String, after head: String, heardBefore: String?, fixCapitalization: Bool = true
+    )
         -> String
     {
-        guard let heardBefore, !head.isEmpty, !piece.isEmpty else { return join(head, piece) }
+        guard let heardBefore, !head.isEmpty, !piece.isEmpty else {
+            return joined(head, piece, fixCapitalization: fixCapitalization)
+        }
         let letters = { (word: Substring) in word.lowercased().filter { $0.isLetter || $0.isNumber } }
-        let trailing = { (word: Substring) in String(word.reversed().prefix { ".,;:!?".contains($0) }.reversed()) }
-        let lastSpace = head.lastIndex(where: \.isWhitespace).map { head.index(after: $0) }
+        let trailing = { (word: Substring) in
+            String(word.reversed().prefix { ".,;:!?".contains($0) }.reversed())
+        }
+        let lastSpace =
+            head.lastIndex(where: \.isWhitespace).map { head.index(after: $0) }
             ?? head.startIndex
         let headWord = head[lastSpace...]
         let contextWord = Substring(heardBefore)
         guard !letters(headWord).isEmpty, letters(headWord) == letters(contextWord) else {
-            return join(head, piece)
+            return joined(head, piece, fixCapitalization: fixCapitalization)
         }
         let bare = String(head.dropLast(trailing(headWord).count))
         let reconciled = bare + trailing(contextWord)
@@ -207,18 +249,13 @@ public struct PreviewStream: Sendable {
         return reconciled + " " + piece
     }
 
-    /// Joins transcripts of consecutive stretches of audio (see `join`).
-    public static func joined(_ head: String, _ next: String) -> String {
-        join(head, next)
-    }
-
-    /// Joins committed text and what follows it. Mid-sentence continuations
-    /// lose the capital the model gives every fresh stretch of audio.
-    static func join(_ head: String, _ next: String) -> String {
+    /// Keep the recognizer's case across audio windows when cleanup is off.
+    public static func joined(_ head: String, _ next: String, fixCapitalization: Bool = true) -> String {
         guard !head.isEmpty else { return next }
         guard !next.isEmpty else { return head }
         let endsSentence = head.last.map { ".?!".contains($0) } ?? false
-        return head + " " + (endsSentence ? next : LivePreview.lowercasingSentenceStart(next))
+        let body = fixCapitalization && !endsSentence ? LivePreview.lowercasingSentenceStart(next) : next
+        return head + " " + body
     }
 
     /// Where to cut a long recording for its final transcription so each

@@ -112,7 +112,9 @@ actor TranscriptionService {
     /// then ends it with a period and capitalizes the next ("the keyboard
     /// mods. That I want to do"); with the surrounding speech in its ears
     /// it punctuates the seam like any other point in a sentence.
-    func transcribe(_ segments: [AudioSegment], cuts: [Double]) async throws -> String {
+    func transcribe(_ segments: [AudioSegment], cuts: [Double], fixCapitalization: Bool = true) async throws
+        -> String
+    {
         guard !cuts.isEmpty else { return try await transcribe(segments) }
         guard let manager else { throw TranscriptionError.modelsNotReady }
         let samples = try resampled(segments)
@@ -125,7 +127,8 @@ actor TranscriptionService {
             let windowStart = max(0, start - Self.cutContext)
             let windowEnd = isLastPiece ? duration : min(duration, end + Self.cutContext)
             var window = Array(
-                samples[min(samples.count, Int(windowStart * rate))..<min(samples.count, Int(windowEnd * rate))])
+                samples[
+                    min(samples.count, Int(windowStart * rate))..<min(samples.count, Int(windowEnd * rate))])
             guard !window.isEmpty else { continue }
             // As in `transcribe`: the end of the recording needs trailing
             // silence or the decoder swallows the last word.
@@ -143,11 +146,12 @@ actor TranscriptionService {
                 .joined(separator: " ")
                 // This pass's version of the last word before the cut.
                 let heardBefore = words.last { windowStart + $0.startTime < start - 0.05 }?.word
-                text = PreviewStream.joiningPiece(piece, after: text, heardBefore: heardBefore)
+                text = PreviewStream.joiningPiece(
+                    piece, after: text, heardBefore: heardBefore, fixCapitalization: fixCapitalization)
             } else {
                 // No timings to tell the context apart: the piece alone.
                 let piece = try await transcribe(AudioSegment.slice(segments, from: start, to: end))
-                text = PreviewStream.joined(text, piece)
+                text = PreviewStream.joined(text, piece, fixCapitalization: fixCapitalization)
             }
         }
         return text

@@ -1,4 +1,5 @@
 import AppKit
+import SpeakEzKit
 import SwiftUI
 
 /// What the floating capsule is currently showing.
@@ -9,6 +10,10 @@ enum OverlayPhase: Equatable {
     case error(String)
     /// An instruction to the user, e.g. during trigger-key capture.
     case prompt(String)
+
+    static func afterRecording(refinement: RefinementLevel) -> Self {
+        refinement == .off ? .hidden : .processing
+    }
 }
 
 @MainActor
@@ -50,6 +55,10 @@ final class RecordingOverlayPanel {
     }
 
     func show(_ phase: OverlayPhase) {
+        if phase == .hidden {
+            hide()
+            return
+        }
         model.phase = phase
         model.hint = nil
         refreshLayout()

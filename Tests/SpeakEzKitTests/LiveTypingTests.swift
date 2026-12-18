@@ -1,22 +1,27 @@
 import Testing
+
 @testable import SpeakEzKit
 
 @Suite struct LiveTypingTests {
     @Test func appendingTypesOnlyTheNewEnding() {
-        #expect(LiveTyping.edit(from: "So I think", to: "So I think we should")
-            == LiveTyping.Edit(deleteCount: 0, insert: " we should"))
+        #expect(
+            LiveTyping.edit(from: "So I think", to: "So I think we should")
+                == LiveTyping.Edit(deleteCount: 0, insert: " we should"))
     }
 
     @Test func revisionsDeleteBackToWhereTheTextsDiffer() {
-        #expect(LiveTyping.edit(from: "deploy the new b.", to: "deploy the new build to")
-            == LiveTyping.Edit(deleteCount: 1, insert: "uild to"))
-        #expect(LiveTyping.edit(from: "Yeah.", to: "So I think")
-            == LiveTyping.Edit(deleteCount: 5, insert: "So I think"))
+        #expect(
+            LiveTyping.edit(from: "deploy the new b.", to: "deploy the new build to")
+                == LiveTyping.Edit(deleteCount: 1, insert: "uild to"))
+        #expect(
+            LiveTyping.edit(from: "Yeah.", to: "So I think")
+                == LiveTyping.Edit(deleteCount: 5, insert: "So I think"))
     }
 
     @Test func shorterTextOnlyDeletes() {
-        #expect(LiveTyping.edit(from: "Hello there. Delete that", to: "Hello there.")
-            == LiveTyping.Edit(deleteCount: 12, insert: ""))
+        #expect(
+            LiveTyping.edit(from: "Hello there. Delete that", to: "Hello there.")
+                == LiveTyping.Edit(deleteCount: 12, insert: ""))
         #expect(LiveTyping.edit(from: "Hello", to: "") == LiveTyping.Edit(deleteCount: 5, insert: ""))
     }
 
@@ -27,8 +32,9 @@ import Testing
 
     @Test func countsCharactersNotCodeUnits() {
         // One backspace removes one visible character, emoji included.
-        #expect(LiveTyping.edit(from: "ok 👍🏽", to: "ok")
-            == LiveTyping.Edit(deleteCount: 2, insert: ""))
+        #expect(
+            LiveTyping.edit(from: "ok 👍🏽", to: "ok")
+                == LiveTyping.Edit(deleteCount: 2, insert: ""))
     }
 
     @Test func lineBreaksAreNeverTyped() {
@@ -48,10 +54,12 @@ import Testing
         #expect(partial(1, 2) == nil)
         #expect(partial(-1, -1) == nil)
         #expect(partial(11, 11) == nil)
-        #expect(LiveTyping.partialAppend(
-            from: "A", to: "A👍🏽 yes", added: 2, caretAdvance: 2) == nil)
-        #expect(LiveTyping.partialAppend(
-            from: "A", to: "A👍🏽 yes", added: 4, caretAdvance: 4) == "A👍🏽")
+        #expect(
+            LiveTyping.partialAppend(
+                from: "A", to: "A👍🏽 yes", added: 2, caretAdvance: 2) == nil)
+        #expect(
+            LiveTyping.partialAppend(
+                from: "A", to: "A👍🏽 yes", added: 4, caretAdvance: 4) == "A👍🏽")
     }
 
     @Test func fieldCheckToleratesNonBreakingSpaces() {
@@ -94,8 +102,9 @@ import Testing
         // The sentence's period stays, attached to the new last word.
         #expect(placed.keptContext == "See you on")
         #expect(placed.dictated == ".")
-        #expect(placed.keptContext + LiveTyping.joining(placed.dictated, after: placed.keptContext)
-            == "See you on.")
+        #expect(
+            placed.keptContext + LiveTyping.joining(placed.dictated, after: placed.keptContext)
+                == "See you on.")
     }
 
     @Test func ordinaryDictationsLeaveTheContextAlone() {
@@ -136,6 +145,24 @@ import Testing
 
     @Test func punctuationAttachesWithoutASpace() {
         #expect(LiveTyping.joining(", and then", after: "We ate") == ", and then")
+    }
+
+    @Test func rawTextKeepsItsCaseAndSeparatorInPreviewAndFinalInsertion() {
+        let raw = "Alice, um, Alice said scratch that."
+        for context in ["Call", "Hi,", "Done.", ""] {
+            let fallback: LiveTyping.Spacing? = context.isEmpty ? .continuation : nil
+            let preview = LiveTyping.joining(
+                raw, after: context, fallbackSpacing: fallback, fixCapitalization: false)
+            #expect(preview == " " + raw)
+            for sentEdit in [false, true] {
+                let action = LiveTyping.finalAction(
+                    context: context, keptContext: context, final: raw, sentEdit: sentEdit,
+                    fieldIntact: true, fallbackSpacing: fallback, fixCapitalization: false)
+                #expect(action == (sentEdit ? .revise(context + preview) : .paste(preview)))
+            }
+        }
+        #expect(LiveTyping.joining("Alice", after: "Call ", fixCapitalization: false) == "Alice")
+        #expect(LiveTyping.joining(", Alice", after: "Hi", fixCapitalization: false) == ", Alice")
     }
 }
 
@@ -199,23 +226,26 @@ import Testing
         let remaining = String(sentence.dropLast())
         let intact = LiveTyping.fieldShowsTyped(remaining, typed: sentence)
         #expect(!intact)
-        #expect(LiveTyping.finalAction(
-            context: "", keptContext: "", final: sentence, sentEdit: true, fieldIntact: intact)
-            == .leaveAlone)
+        #expect(
+            LiveTyping.finalAction(
+                context: "", keptContext: "", final: sentence, sentEdit: true, fieldIntact: intact)
+                == .leaveAlone)
     }
 
     @Test func aClearedOrDetachedFieldIsLeftAlone() {
-        #expect(LiveTyping.finalAction(
-            context: "Prior text.", keptContext: "Prior text.", final: sentence,
-            sentEdit: true, fieldIntact: false) == .leaveAlone)
+        #expect(
+            LiveTyping.finalAction(
+                context: "Prior text.", keptContext: "Prior text.", final: sentence,
+                sentEdit: true, fieldIntact: false) == .leaveAlone)
     }
 
     @Test func confirmedPreviewOnlyNeedsThePeriod() {
         let final = LiveTyping.finalAction(
             context: "", keptContext: "", final: sentence, sentEdit: true, fieldIntact: true)
         #expect(final == .revise(sentence))
-        #expect(LiveTyping.edit(from: String(sentence.dropLast()), to: sentence)
-            == LiveTyping.Edit(deleteCount: 0, insert: "."))
+        #expect(
+            LiveTyping.edit(from: String(sentence.dropLast()), to: sentence)
+                == LiveTyping.Edit(deleteCount: 0, insert: "."))
     }
 
     @Test func consecutiveDictationsWithAnUnreadableCaret() {
@@ -228,8 +258,9 @@ import Testing
         var field = ""
         for sentence in sentences {
             memory.begin(in: 1, context: nil)
-            let preview = LiveTyping.typeable(LiveTyping.joining(
-                String(sentence.dropLast()), after: "", fallbackSpacing: memory.fallback))
+            let preview = LiveTyping.typeable(
+                LiveTyping.joining(
+                    String(sentence.dropLast()), after: "", fallbackSpacing: memory.fallback))
             let completed = preview + "."
             for sentEdit in [false, true] {
                 let action = LiveTyping.finalAction(
@@ -285,12 +316,14 @@ import Testing
 
     @Test func inferredSpacingCannotChangeEarlierText() {
         let spacing = LiveTyping.Spacing(after: "One.")
-        #expect(LiveTyping.finalAction(
-            context: "", keptContext: "", final: "", sentEdit: true,
-            fieldIntact: true, fallbackSpacing: spacing) == .revise(""))
-        #expect(LiveTyping.finalAction(
-            context: "", keptContext: "", final: "Two.", sentEdit: true,
-            fieldIntact: false, fallbackSpacing: spacing) == .leaveAlone)
+        #expect(
+            LiveTyping.finalAction(
+                context: "", keptContext: "", final: "", sentEdit: true,
+                fieldIntact: true, fallbackSpacing: spacing) == .revise(""))
+        #expect(
+            LiveTyping.finalAction(
+                context: "", keptContext: "", final: "Two.", sentEdit: true,
+                fieldIntact: false, fallbackSpacing: spacing) == .leaveAlone)
     }
 
     @Test func inferredSpacingRespectsPunctuationAndVisibleWhitespace() {
@@ -303,32 +336,37 @@ import Testing
     }
 
     @Test func noPreviewStillPastesExactlyOnce() {
-        #expect(LiveTyping.finalAction(
-            context: "Earlier.", keptContext: "Earlier.", final: sentence,
-            sentEdit: false, fieldIntact: true) == .paste(" " + sentence))
+        #expect(
+            LiveTyping.finalAction(
+                context: "Earlier.", keptContext: "Earlier.", final: sentence,
+                sentEdit: false, fieldIntact: true) == .paste(" " + sentence))
     }
 
     @Test func switchingFieldsDuringCleanupNeverPastesIntoTheNewField() {
         for context in ["", "Earlier."] {
-            #expect(LiveTyping.finalAction(
-                context: context, keptContext: context, final: sentence,
-                sentEdit: false, fieldIntact: false) == .leaveAlone)
+            #expect(
+                LiveTyping.finalAction(
+                    context: context, keptContext: context, final: sentence,
+                    sentEdit: false, fieldIntact: false) == .leaveAlone)
         }
     }
 
     @Test func aSpokenCorrectionCanReviseContextEvenWithoutAPreview() {
-        #expect(LiveTyping.finalAction(
-            context: "One. Two.", keptContext: "One. ", final: "Three.",
-            sentEdit: false, fieldIntact: true) == .revise("One. Three."))
-        #expect(LiveTyping.finalAction(
-            context: "One. Two.", keptContext: "One. ", final: "Three.",
-            sentEdit: false, fieldIntact: false) == .leaveAlone)
+        #expect(
+            LiveTyping.finalAction(
+                context: "One. Two.", keptContext: "One. ", final: "Three.",
+                sentEdit: false, fieldIntact: true) == .revise("One. Three."))
+        #expect(
+            LiveTyping.finalAction(
+                context: "One. Two.", keptContext: "One. ", final: "Three.",
+                sentEdit: false, fieldIntact: false) == .leaveAlone)
     }
 
     @Test func intentionalRepetitionIsPreserved() {
         let repeated = sentence + " " + sentence
-        #expect(LiveTyping.finalAction(
-            context: "", keptContext: "", final: repeated,
-            sentEdit: true, fieldIntact: true) == .revise(repeated))
+        #expect(
+            LiveTyping.finalAction(
+                context: "", keptContext: "", final: repeated,
+                sentEdit: true, fieldIntact: true) == .revise(repeated))
     }
 }

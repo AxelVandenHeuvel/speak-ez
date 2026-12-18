@@ -16,7 +16,7 @@ public enum DictationEvent: Equatable, Sendable {
     case triggerReleased(heldFor: TimeInterval)
     case escapePressed
     case maxDurationReached
-    case transcriptReady
+    case transcriptReady(refinement: RefinementLevel)
     case refinementFinished
     case insertionFinished
     case failed(reason: String)
@@ -73,12 +73,12 @@ public struct DictationStateMachine: Sendable {
             state = .idle
             return [.discardRecording]
 
-        case (.processing, .transcriptReady):
-            return [.refineTranscript]
-
-        case (.processing, .refinementFinished):
+        case (.processing, .transcriptReady(.off)), (.processing, .refinementFinished):
             state = .inserting
             return [.insertText]
+
+        case (.processing, .transcriptReady):
+            return [.refineTranscript]
 
         case (.processing, .escapePressed):
             state = .idle
