@@ -5,21 +5,21 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>speakEZ</title>
         <sparkle:bundleIdentifier>dev.speakez.SpeakEz</sparkle:bundleIdentifier>
         <item>
-            <title>0.1.6</title>
-            <pubDate>Thu, 17 Dec 2026 19:25:18 -0600</pubDate>
+            <title>0.1.7</title>
+            <pubDate>Fri, 18 Dec 2026 16:52:11 -0600</pubDate>
             <link>https://speakez.live/</link>
-            <sparkle:version>106</sparkle:version>
-            <sparkle:shortVersionString>0.1.6</sparkle:shortVersionString>
+            <sparkle:version>107</sparkle:version>
+            <sparkle:shortVersionString>0.1.7</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[- Fixed a problem that could stop dictation after switching between AirPods and your Mac’s microphone.
-- If your microphone disconnects mid-sentence, speakEZ tries to reconnect and keeps the audio it already captured.
-- If no audio reaches speakEZ, the app now points you to Sound → Input in System Settings.
-- Pressing Escape and starting again right away no longer cancels the new recording.]]></description>
-            <enclosure url="https://github.com/AxelVandenHeuvel/speak-ez/releases/download/v0.1.6/speakEZ.dmg" length="4002417" type="application/octet-stream" sparkle:edSignature="cWSjXcPxmIUDm/buRmXDTPFZnkD5nc9jeH8dWst+EaGcYKw5/VqoSErWCTOuYXsv/lAzci2HDBPjRklTcCC0Bw=="></enclosure>
+            <description sparkle:format="markdown"><![CDATA[- With **Refinement → Off**, releasing the shortcut now hides the recording indicator immediately, without a “Transcribing” popup.
+- Words already on screen stay in place while speakEZ finishes the last word or adds punctuation.
+- If you release the key before any words appear, speakEZ still transcribes the full recording.
+- Turning off capitalization fixes now preserves names and other capitals when you continue a sentence.]]></description>
+            <enclosure url="https://github.com/AxelVandenHeuvel/speak-ez/releases/download/v0.1.7/speakEZ.dmg" length="4004977" type="application/octet-stream" sparkle:edSignature="VM9DGELwP1tHYtXcua6NamvIuSHiCdG3D5GGfK6eHlrPg9VZlMIp1aechLkiJVEXqYzY+Uk3VZyaP5jISebGAA=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: npUPqbtkjLgizAnso+fUE+m0pfB0OiFINMIv5Slpt368dSa2sgnLRn/ooSG0F80fK3dvyJkGvN7zKTsPjDfhBQ==
-length: 1725
+edSignature: y5gJRdCddJGpT8DAogExe2D6M8O5qv8QSRyv242RInF+zHO8SxupucQU7EbuyxQ/t4sgYdeJdGPP2SETo4u4Cg==
+length: 1762
 -->
