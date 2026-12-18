@@ -5,21 +5,21 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>speakEZ</title>
         <sparkle:bundleIdentifier>dev.speakez.SpeakEz</sparkle:bundleIdentifier>
         <item>
-            <title>0.1.5</title>
-            <pubDate>Thu, 17 Dec 2026 13:38:53 -0600</pubDate>
+            <title>0.1.6</title>
+            <pubDate>Thu, 17 Dec 2026 19:25:18 -0600</pubDate>
             <link>https://speakez.live/</link>
-            <sparkle:version>105</sparkle:version>
-            <sparkle:shortVersionString>0.1.5</sparkle:shortVersionString>
+            <sparkle:version>106</sparkle:version>
+            <sparkle:shortVersionString>0.1.6</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[- If Input Monitoring or Accessibility looks enabled after a reinstall but Setup still asks for access, choose **Repair access…** and approve the listed permissions again.
-- Setup now rechecks permissions when you return from System Settings and waits for the old app to quit before relaunching.
-- Local builds appear as **speakEZ Dev** so they keep their own permissions and shortcut URLs.
-- Look for the borderless gold EZ icon in Applications and the installer.]]></description>
-            <enclosure url="https://github.com/AxelVandenHeuvel/speak-ez/releases/download/v0.1.5/speakEZ.dmg" length="3994226" type="application/octet-stream" sparkle:edSignature="vAh+2G5oqmPgOGhB2dkOBv+IB9wkeAgfbcz7hz5AE23uD+4d2Sj2qWDKwtuQQAxHS9ZYNF/2taXbkn0S5/VICQ=="></enclosure>
+            <description sparkle:format="markdown"><![CDATA[- Fixed a problem that could stop dictation after switching between AirPods and your Mac’s microphone.
+- If your microphone disconnects mid-sentence, speakEZ tries to reconnect and keeps the audio it already captured.
+- If no audio reaches speakEZ, the app now points you to Sound → Input in System Settings.
+- Pressing Escape and starting again right away no longer cancels the new recording.]]></description>
+            <enclosure url="https://github.com/AxelVandenHeuvel/speak-ez/releases/download/v0.1.6/speakEZ.dmg" length="4002417" type="application/octet-stream" sparkle:edSignature="cWSjXcPxmIUDm/buRmXDTPFZnkD5nc9jeH8dWst+EaGcYKw5/VqoSErWCTOuYXsv/lAzci2HDBPjRklTcCC0Bw=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: aWKZclZKtf43wvOSfGWdBpqSk0TpSas3tg5T53Wq9qvttEyR5XnWN9rRZ0u18fnyTx2H/rXDROMGmxCyQGdgBg==
-length: 1794
+edSignature: npUPqbtkjLgizAnso+fUE+m0pfB0OiFINMIv5Slpt368dSa2sgnLRn/ooSG0F80fK3dvyJkGvN7zKTsPjDfhBQ==
+length: 1725
 -->
