@@ -66,7 +66,8 @@ enum TranscribeCLI {
                     heldKey.post(down: true)
                     try await Task.sleep(for: .milliseconds(100))
                     let flags = CGEventSource.flagsState(.combinedSessionState)
-                    print("HOLDING \(heldKey.rawValue): system sees it held = \(flags.contains(heldKey.flag))")
+                    print(
+                        "HOLDING \(heldKey.rawValue): system sees it held = \(flags.contains(heldKey.flag))")
                 }
                 let overlay = RecordingOverlayPanel()
                 overlay.show(.recording)
@@ -110,9 +111,11 @@ enum TranscribeCLI {
                             stream.received(words: heard, for: pass)
                         }
                         passes += 1
-                        print(String(format: "%.2fs pass %d %.1f-%.1fs (%.0f ms)",
-                            now, passes, pass.from, pass.to,
-                            Date().timeIntervalSince(passStart) * 1000))
+                        print(
+                            String(
+                                format: "%.2fs pass %d %.1f-%.1fs (%.0f ms)",
+                                now, passes, pass.from, pass.to,
+                                Date().timeIntervalSince(passStart) * 1000))
                     }
                     let text = LivePreview.previewText(heard: stream.text, rules: rules)
                     if text != shown {
@@ -163,8 +166,10 @@ enum TranscribeCLI {
                     keptContext: placed.keptContext, final: placed.dictated)
                 overlay.hide()
                 print("FINAL: \(placed.dictated)")
-                print(String(format: "DELIVERY: %@ (%.0f ms)", String(describing: outcome),
-                    Date().timeIntervalSince(revisedAt) * 1000))
+                print(
+                    String(
+                        format: "DELIVERY: %@ (%.0f ms)", String(describing: outcome),
+                        Date().timeIntervalSince(revisedAt) * 1000))
                 if let heldKey {
                     let flags = CGEventSource.flagsState(.combinedSessionState)
                     print("STILL HOLDING \(heldKey.rawValue): \(flags.contains(heldKey.flag))")
