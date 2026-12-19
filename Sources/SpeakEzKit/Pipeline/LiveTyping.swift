@@ -243,13 +243,12 @@ public enum LiveTyping {
         return attachesToPrevious ? body : " " + body
     }
 
-    /// The live transcript as it is safe to type key by key: line breaks
-    /// become spaces, because Return sends the message in chat apps. The
-    /// final text (pasted, not typed) keeps its line breaks.
+    /// Keep typed words on one line. Return can submit a prompt, and other
+    /// control characters can move the cursor or invoke terminal shortcuts.
     public static func typeable(_ text: String) -> String {
         var result = ""
         for character in text {
-            if character.isNewline || character == "\t" {
+            if character.isNewline || character.unicodeScalars.first?.properties.generalCategory == .control {
                 if result.last != " " { result.append(" ") }
             } else {
                 result.append(character)

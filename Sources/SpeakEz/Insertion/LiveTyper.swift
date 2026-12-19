@@ -11,34 +11,41 @@ import SpeakEzKit
 /// (the context), so a new dictation is spaced after the previous one and
 /// "scratch that" can reach back into it.
 ///
-/// Before every edit it checks, through Accessibility, that the same field
-/// still has focus and that the text before the caret is what it typed. If
-/// the user clicked elsewhere or edited the text, it stops touching the
-/// field. The user can recover the final text from History.
+/// Before every edit it checks that the same field still has focus and,
+/// where possible, that the text before the caret is what it typed.
+/// The user can recover the final text from History if focus changes.
 @MainActor
 final class LiveTyper {
     /// Marks our synthetic keystrokes so the hotkey monitor does not mistake
     /// them for a shortcut typed while the trigger key is held.
     static let eventMarker: Int64 = 0x5EE2_7A7E
 
-    private var pid: pid_t?
-    private var element: AXUIElement?
-    private var fallbackWindow: AXUIElement?
-    private var startedInSecureInput = false
+    private let readFocus: @MainActor () -> TypingTarget?
+    private let secureInput: () -> Bool
+    private let postEvent: (CGEvent) -> Void
+    private let paste: (String) -> InsertionOutcome
 
-    /// Some editors expose a window but no text or caret. Only carry a
-    /// spacing decision across uninterrupted dictations in the same target.
-    private struct SpacingTarget: Equatable {
-        let pid: pid_t
-        let fieldOrWindow: AXUIElement?
+    private var target: TypingTarget?
+    private var startedInSecureInput = false
+    private var spacing = LiveTyping.SpacingMemory<TypingTarget>()
+
+    init(
+        readFocus: @escaping @MainActor () -> TypingTarget? = TypingTarget.focused,
+        secureInput: @escaping () -> Bool = IsSecureEventInputEnabled,
+        postEvent: @escaping (CGEvent) -> Void = { $0.post(tap: .cgSessionEventTap) },
+        paste: @escaping (String) -> InsertionOutcome = { TextInserter().insert($0) }
+    ) {
+        self.readFocus = readFocus
+        self.secureInput = secureInput
+        self.postEvent = postEvent
+        self.paste = paste
     }
-    private var spacing = LiveTyping.SpacingMemory<SpacingTarget>()
 
     func editingInputReceived() {
         spacing.invalidate(keepingPreview: sentEdit)
         // Without an accessible field we cannot check where the cursor
         // went after a click or key press. Never revise blind after that.
-        if element == nil { attached = false }
+        if target?.editableField == nil { attached = false }
     }
 
     /// The text before the cursor when dictation started (its last
@@ -74,25 +81,18 @@ final class LiveTyper {
     @discardableResult
     func begin() -> Bool {
         reset()
-        startedInSecureInput = IsSecureEventInputEnabled()
-        guard !startedInSecureInput,
-            let app = NSWorkspace.shared.frontmostApplication
-        else {
+        startedInSecureInput = secureInput()
+        guard !startedInSecureInput, let target = readFocus() else {
             spacing.invalidate()
             return false
         }
-        let appElement = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(appElement, 0.25)
-        pid = app.processIdentifier
-        element = Self.element(kAXFocusedUIElementAttribute, of: appElement)
-        if element == nil { fallbackWindow = Self.element(kAXFocusedWindowAttribute, of: appElement) }
-        let before = element.flatMap(Self.textBeforeCaret)
-        let target = SpacingTarget(pid: app.processIdentifier, fieldOrWindow: element ?? fallbackWindow)
+        self.target = target
+        let before = target.editableField.flatMap(Self.textBeforeCaret)
         spacing.begin(in: target, context: before)
         context = before ?? ""
         NSLog(
-            "LiveTyper: typing into %@ (%@)", app.bundleIdentifier ?? "an unknown app",
-            element.flatMap { Self.role(of: $0) } ?? "no focused element")
+            "LiveTyper: typing into %@ (%@)", target.bundleIdentifier ?? "an unknown app",
+            target.role ?? "no focused element")
         current = context
         attached = true
         return true
@@ -108,12 +108,10 @@ final class LiveTyper {
                 applyCorrections
                 ? LiveTyping.correctAcross(context: self.context, dictated: live)
                 : (keptContext: self.context, dictated: live)
-            let desired =
-                placed.keptContext
-                + LiveTyping.typeable(
-                    LiveTyping.joining(
-                        placed.dictated, after: placed.keptContext,
-                        fallbackSpacing: self.spacing.fallback, fixCapitalization: fixCapitalization))
+            let joined = LiveTyping.joining(
+                placed.dictated, after: placed.keptContext,
+                fallbackSpacing: self.spacing.fallback, fixCapitalization: fixCapitalization)
+            let desired = placed.keptContext + LiveTyping.typeable(joined)
             guard desired != self.current else { return true }
             guard self.fieldIsIntact() else { return false }
             return await self.revise(to: desired)
@@ -146,17 +144,20 @@ final class LiveTyper {
             reset()
         }
         _ = await lastEdit?.value
-        if startedInSecureInput || IsSecureEventInputEnabled() {
+        if startedInSecureInput || secureInput() {
             spacing.invalidate()
             return .blockedBySecureInput
         }
 
         // Some editors briefly report a stale caret after input. Give the
         // field a chance to catch up without moving the user's selection.
-        if attached, sentEdit, !checkField(shows: current) {
+        if target?.isTerminal != true, attached, sentEdit, !checkField(shows: current) {
             try? await Task.sleep(for: .milliseconds(150))
         }
         let intact = attached && fieldIsIntact()
+        // A newline in a terminal can submit a prompt or execute a command,
+        // including when a short dictation goes straight to paste.
+        let final = target?.isTerminal == true ? LiveTyping.typeable(final) : final
         let action = LiveTyping.finalAction(
             context: context, keptContext: keptContext, final: final,
             sentEdit: sentEdit, fieldIntact: intact,
@@ -165,7 +166,7 @@ final class LiveTyper {
         let outcome: InsertionOutcome
         switch action {
         case .paste(let text):
-            outcome = text.isEmpty ? .inserted : TextInserter().insert(text)
+            outcome = text.isEmpty ? .inserted : paste(text)
         case .revise(let desired):
             outcome = await revise(to: desired) ? .inserted : .unconfirmed
         case .leaveAlone:
@@ -196,7 +197,8 @@ final class LiveTyper {
     /// typing from the first difference instead.
     private func revise(to desired: String) async -> Bool {
         guard current != desired else { return true }
-        guard let field = focusedField(), let caret = Self.selectedRange(field), caret.length == 0
+        guard let field = target?.editableField,
+            let caret = Self.selectedRange(field), caret.length == 0
         else {
             // No readable selection: type blind, give the app time, trust it.
             let edit = LiveTyping.edit(from: current, to: desired)
@@ -335,17 +337,8 @@ final class LiveTyper {
         }
     }
 
-    private func focusedField() -> AXUIElement? {
-        guard let pid else { return nil }
-        let appElement = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(appElement, 0.25)
-        return Self.element(kAXFocusedUIElementAttribute, of: appElement)
-    }
-
     private func reset() {
-        pid = nil
-        element = nil
-        fallbackWindow = nil
+        target = nil
         startedInSecureInput = false
         context = ""
         current = ""
@@ -371,7 +364,9 @@ final class LiveTyper {
             failedChecks = 0
         } else {
             failedChecks += 1
-            if failedChecks >= Self.maximumFailedChecks {
+            // Without an input caret we can't re-establish continuity
+            // after leaving and returning to a terminal.
+            if target?.isTerminal == true || failedChecks >= Self.maximumFailedChecks {
                 NSLog("LiveTyper: detaching, the field no longer shows what was typed")
                 attached = false
             }
@@ -388,20 +383,19 @@ final class LiveTyper {
     /// Why the field does not show `expected` at the caret (for the debug
     /// log; never the text itself), or nil when it does.
     private func fieldProblem(shows expected: String, requireText: Bool = false) -> String? {
-        guard !IsSecureEventInputEnabled() else { return "secure input is active" }
-        guard let pid, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+        guard !secureInput() else { return "secure input is active" }
+        guard let target, let focus = readFocus(), focus.pid == target.pid else {
             return "another app is frontmost"
         }
-        let appElement = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(appElement, 0.25)
-        if let fallbackWindow, Self.element(kAXFocusedWindowAttribute, of: appElement) != fallbackWindow {
+        if let window = target.window, focus.window != window {
             return "focus moved to another window"
         }
-        guard let focused = Self.element(kAXFocusedUIElementAttribute, of: appElement) else {
-            // Some editors expose only their window.
-            return element == nil && !requireText ? nil : "the app stopped reporting a focused field"
+        if focus.element != target.element {
+            return "focus moved to another element"
         }
-        if let element, !CFEqual(element, focused) { return "focus moved to another element" }
+        guard let focused = target.editableField else {
+            return requireText ? "the typed text is unavailable" : nil
+        }
         guard !expected.isEmpty else { return nil }
 
         guard let selection = Self.selectedRange(focused) else {
@@ -427,13 +421,6 @@ final class LiveTyper {
             return "the text before the caret differs from character \(differs) of \(length)"
         }
         return nil
-    }
-
-    private static func role(of element: AXUIElement) -> String? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &value) == .success
-        else { return nil }
-        return value as? String
     }
 
     // MARK: - Keystrokes
@@ -482,23 +469,11 @@ final class LiveTyper {
             // Posted past the HID layer, which would merge in the modifiers
             // the user is physically holding.
             if down { sentEdit = true }
-            event.post(tap: .cgSessionEventTap)
+            postEvent(event)
         }
     }
 
     // MARK: - Accessibility
-
-    private static func element(_ attribute: String, of app: AXUIElement) -> AXUIElement? {
-        var value: CFTypeRef?
-        guard
-            AXUIElementCopyAttributeValue(app, attribute as CFString, &value)
-                == .success,
-            let value, CFGetTypeID(value) == AXUIElementGetTypeID()
-        else { return nil }
-        let element = value as! AXUIElement
-        AXUIElementSetMessagingTimeout(element, 0.25)
-        return element
-    }
 
     /// The text right before the caret, up to `contextLength` UTF-16 units,
     /// cut at a character boundary. Nil when the field does not say.

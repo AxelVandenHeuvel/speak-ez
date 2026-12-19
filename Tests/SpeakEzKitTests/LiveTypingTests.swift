@@ -43,6 +43,11 @@ import Testing
         #expect(LiveTyping.typeable("ends with \n") == "ends with ")
     }
 
+    @Test func controlCharactersCannotSendTerminalShortcuts() {
+        #expect(LiveTyping.typeable("Review\u{1B}the\u{7F}tests.\r\nNext.") == "Review the tests. Next.")
+        #expect(LiveTyping.typeable("Cafe\u{301} 👨‍💻") == "Cafe\u{301} 👨‍💻")
+    }
+
     @Test func partialAppendsRequireMatchingCaretAndFieldGrowth() {
         func partial(_ added: Int, _ advance: Int) -> String? {
             LiveTyping.partialAppend(

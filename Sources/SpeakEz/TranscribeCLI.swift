@@ -54,6 +54,18 @@ enum TranscribeCLI {
                 let samples = try AudioConverter().resampleAudioFile(url)
                 try await Task.sleep(for: .seconds(3))
 
+                // Automated demos can pin input to a disposable app instance.
+                // Never send the recording to an unrelated frontmost window.
+                let targetPID = environment["SPEAKEZ_DEMO_TARGET_PID"]
+                func targetIsFrontmost() -> Bool {
+                    guard let targetPID else { return true }
+                    guard let pid = pid_t(targetPID) else { return false }
+                    return NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+                }
+                guard targetIsFrontmost() else {
+                    print("DEMO: expected target is not focused")
+                    exit(1)
+                }
                 print("ACCESSIBILITY TRUSTED: \(AXIsProcessTrusted())")
                 // The real trigger monitor watches along: our keystrokes must
                 // never look like a shortcut typed during the hold.
@@ -71,7 +83,13 @@ enum TranscribeCLI {
                 }
                 let overlay = RecordingOverlayPanel()
                 overlay.show(.recording)
-                let typer = LiveTyper()
+                let typer = LiveTyper(readFocus: {
+                    guard let focus = TypingTarget.focused(),
+                        targetPID == nil || targetPID == String(focus.pid)
+                    else { return nil }
+                    return focus
+                })
+                monitor.onEditingInput = { typer.editingInputReceived() }
                 print("TYPING: \(typer.begin() ? "started" : "not possible here")")
                 print("CONTEXT: \(typer.context)")
 
@@ -176,7 +194,9 @@ enum TranscribeCLI {
                     heldKey.post(down: false)
                 }
                 try await Task.sleep(for: .seconds(1))
-                print("FIELD: \(focusedFieldText() ?? "(unreadable)")")
+                if targetIsFrontmost() {
+                    print("FIELD: \(focusedFieldText() ?? "(unreadable)")")
+                }
                 exit(0)
             } catch {
                 FileHandle.standardError.write("preview demo failed: \(error)\n".data(using: .utf8)!)

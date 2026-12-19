@@ -66,6 +66,7 @@ You can pass these options to `open` before `--args`.
 
 | Option | Effect |
 | --- | --- |
+| `--env SPEAKEZ_DEMO_TARGET_PID=1234` | Limit typing to the specified test app process. |
 | `--env SPEAKEZ_DEMO_QUIET=1` | Shorten the trailing silence to one second. |
 | `--env SPEAKEZ_DEMO_AI=1` | Request the on-device AI cleanup pass. |
 | `--env SPEAKEZ_DEMO_HOLD=command` | Simulate a held trigger key using `command` or `option`. |
