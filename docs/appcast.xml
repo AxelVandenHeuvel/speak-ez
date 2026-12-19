@@ -5,21 +5,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>speakEZ</title>
         <sparkle:bundleIdentifier>dev.speakez.SpeakEz</sparkle:bundleIdentifier>
         <item>
-            <title>0.1.7</title>
-            <pubDate>Fri, 18 Dec 2026 16:52:11 -0600</pubDate>
+            <title>0.1.8</title>
+            <pubDate>Sat, 19 Dec 2026 17:06:09 -0600</pubDate>
             <link>https://speakez.live/</link>
-            <sparkle:version>107</sparkle:version>
-            <sparkle:shortVersionString>0.1.7</sparkle:shortVersionString>
+            <sparkle:version>108</sparkle:version>
+            <sparkle:shortVersionString>0.1.8</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[- With **Refinement → Off**, releasing the shortcut now hides the recording indicator immediately, without a “Transcribing” popup.
-- Words already on screen stay in place while speakEZ finishes the last word or adds punctuation.
-- If you release the key before any words appear, speakEZ still transcribes the full recording.
-- Turning off capitalization fixes now preserves names and other capitals when you continue a sentence.]]></description>
-            <enclosure url="https://github.com/AxelVandenHeuvel/speak-ez/releases/download/v0.1.7/speakEZ.dmg" length="4004977" type="application/octet-stream" sparkle:edSignature="VM9DGELwP1tHYtXcua6NamvIuSHiCdG3D5GGfK6eHlrPg9VZlMIp1aechLkiJVEXqYzY+Uk3VZyaP5jISebGAA=="></enclosure>
+            <description sparkle:format="markdown"><![CDATA[- Live dictation keeps typing past the first few words in terminal prompts, including Claude Code in Ghostty.
+- In Ghostty, Terminal, and iTerm2, speakEZ keeps prompts on one line and stops editing if you type, click, or switch panes.]]></description>
+            <enclosure url="https://github.com/AxelVandenHeuvel/speak-ez/releases/download/v0.1.8/speakEZ.dmg" length="4015730" type="application/octet-stream" sparkle:edSignature="ALSmnUNJ1nFsHaWcPMT4rsl6GhTW+spdD0U8PPOp+gHR8BchJ/edIlnWlpp9FEXNUZ8YkdGGfwg8RZY6tvCSBA=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: y5gJRdCddJGpT8DAogExe2D6M8O5qv8QSRyv242RInF+zHO8SxupucQU7EbuyxQ/t4sgYdeJdGPP2SETo4u4Cg==
-length: 1762
+edSignature: q3PRw8vBta/3cvjDk8S4vcxnIVktiS4YPv8YwXO7PN+7pWvIGZhpLqiuf8XUxFuEu95DEZLfIWypUg6pfxbADQ==
+length: 1562
 -->
